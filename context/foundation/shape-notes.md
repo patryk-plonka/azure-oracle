@@ -1,267 +1,224 @@
 ---
 project: "AzLimits"
-context_type: greenfield
-created: 2026-07-19
-updated: 2026-07-19
+context_type: brownfield
+created: 2026-12-05
+updated: 2026-12-06
+product_type: api              # existing; this change adds a data-pipeline surface
+added_product_type: data-pipeline
+target_scale:
+  users: small                  # unchanged: one operator writes; existing consumers read
+  qps: low
+  data_volume: small
+timeline_budget:
+  delivery_weeks: 3
+  hard_deadline: null
+  after_hours_only: true
 checkpoint:
   current_phase: 8
   phases_completed: [1, 2, 3, 4, 5, 6, 7]
   gray_areas_resolved:
-    - topic: "pain category"
-      decision: "data trapped/scattered across sources + late-discovery decision paralysis"
-    - topic: "primary persona"
-      decision: "AI agent generating/reviewing IaC via MCP; human in the loop"
+    - topic: "change category"
+      decision: "new module — standalone operator-run refresh workflow alongside the read-only API"
+    - topic: "must preserve"
+      decision: "provenance rule only (source URL, quote, confidence, verification state on every record); other breakage acceptable in PoC"
     - topic: "insight"
-      decision: "limits spread across docs, GitHub issues, forums — no single source-backed dataset"
-    - topic: "role model"
-      decision: "flat user model; ingestion/source-registry operator-side out-of-band"
-    - topic: "license"
-      decision: "Demo license only for MVP, checked per protected request"
-    - topic: "mvp scope"
-      decision: "scope down: seed from curated CSV, one query core (MCP + 1 REST endpoint), keep full OAuth, defer ingestion/LLM/optional to v2"
-    - topic: "timeline"
-      decision: "~3 weeks after-hours, no deadline"
-  frs_drafted: 17
+      decision: "heterogeneous pages need LLM extraction; LLM must be swappable (Claude Code now, OpenRouter/other later); discovery separate from classification"
+    - topic: "primary persona"
+      decision: "solo operator (project owner)"
+    - topic: "auth change"
+      decision: "none — workflow stays out-of-band, operator-run; consumer auth unchanged"
+    - topic: "workflow privilege"
+      decision: "limitation data only (sources + limitations); never users/licenses/tokens"
+    - topic: "trigger"
+      decision: "independent application separate from the API (e.g. GitHub Actions workflow or similar); option to run LLM steps via Claude Code with parameters/switches"
+    - topic: "first scope"
+      decision: "one source page"
+    - topic: "review gate"
+      decision: "dropped — no review; validation alone gates writes (Socrates on unattended runs)"
+    - topic: "run guard"
+      decision: "last run recorded in database; run skipped with a message if last run is newer than a configurable interval (default 24h)"
+    - topic: "LLM provider swap"
+      decision: "nice-to-have; MVP runs in Claude Code only, design must not block a later API-provider swap"
+    - topic: "source list"
+      decision: "source list kept in the database, seeded from the POC report (moved from repo file after Socrates)"
+    - topic: "preserved capabilities"
+      decision: "API/MCP read path"
+    - topic: "removals"
+      decision: "records missing from a fresh fetch are deleted; risk accepted for PoC"
+    - topic: "domain rule"
+      decision: "two new write-side rules: classify page content, then reconcile with dataset; existing query rule unchanged"
+    - topic: "hand-seeded records"
+      decision: "treated like any record when their source is refreshed"
+    - topic: "migration"
+      decision: "new storage for runs and source list; existing limitation schema read by the API untouched"
+    - topic: "product surface"
+      decision: "adds a data pipeline beside the existing API"
+  frs_drafted: 12
   quality_check_status: accepted
-timeline_budget:
-  mvp_weeks: 3
-  hard_deadline: null
-  after_hours_only: true
-product_type: api
-target_scale:
-  users: small
-  qps: low
-  data_volume: small
 ---
 
-# Shape Notes — AzLimits (Azure Oracle)
+# Shape Notes
 
-> Seed: `concept.md`. This file anticipates the 10 greenfield PRD sections in schema order.
-> Shaping complete (phases 1–7). Ready for `/10x-prd`.
+## Seed idea
+
+> i want to extend existing project with workflow to update database with fresh data. workflow should reach to suggested sources, look through pages and articles to find needed data and update database. workflow will need llm to analyse and classify data, ultimately we will use openrouter or other provider, but first i want to have an option to run it in claude code.
+
+Prior MVP shape session archived at `context/foundation/archive/shape-notes-2026-12-05-1633.md`.
+
+## Current System
+
+- **Purpose:** AzLimits serves source-backed Azure limitation records to AI agents (MCP) and humans (REST).
+- **Hosting / data access:** the application is hosted on Railway and only **reads** the limitation data from Postgres.
+- **How data gets in today:** the database was updated **once, manually**. The repo script `seed.py <csv_path>` imports the curated CSV `concept/azure_limitations_db.csv`. It validates required fields and enum values, requires at least 93 records, and upserts sources and limitations.
+- **Where sources live today:** only in old design documents. The 10 harvested sources are listed in `concept/azure_limitations_POC_report.md` §6 (Microsoft Learn docs and troubleshoot pages, Azure Local known-issues markdown on GitHub, ACR and Container Apps GitHub issues). The intended workflow was sketched in `concept/azure_limitations_service_concept.md` §2 and in `concept.md` "Ingestion workflow". No machine-readable source list exists yet.
+- **Users:** a single operator (the project owner). Consumers of the data (agents, REST callers) only read it.
+- **Tech stack (as-is):** Python, Postgres (Neon), Railway. Consumers authenticate with GitHub OAuth. CI is GitHub Actions: PR quality checks plus an exact-SHA release pipeline that deploys the API to Railway.
 
 ## Vision & Problem Statement
 
-Azure design and IaC decisions are committed up front — teams know their target
-services, regions, tools, languages, and deployment model at project start — but
-the limitations that invalidate those choices (quotas, hard limits, unsupported
-scenarios, known issues, preview caveats, deprecations, and regional / SKU /
-networking / identity / tooling constraints) are discovered late, during
-implementation, deployment, or release hardening. The cost is redesign, deployment
-failures, release delays, unexpected quota requests, added spend, and unsupported
-architecture decisions.
+Refreshing the data was always planned as the second step after the read-only MVP, and that step is now. There is no repeatable way to bring fresh data into the database. The only path was one manual CSV import. Cost of that workaround: no real cost yet. It's a PoC; the cost is only that the planned second step isn't done.
 
-The insight: this information already exists, but it is trapped and scattered
-across Microsoft docs, quota/limit pages, troubleshooting articles, GitHub
-repositories, and public issue trackers. No single, structured, source-backed
-dataset lets a consumer ask "is X supported in region Y with SKU Z?" before
-committing. Because the decisions are made before anyone reads the scattered
-sources, the check has to be delivered inline — to an AI agent at the moment it
-generates or reviews IaC.
+The change: add a workflow that reaches the suggested sources, looks through their pages and articles, uses an LLM to analyse and classify what it finds, and updates the database. The LLM is first run through an interactive coding-agent session the operator already uses. Later it moves to a hosted LLM API provider.
+
+Insights (why this is not "just a scraper"):
+- Source pages are heterogeneous, so extraction and classification need an LLM. Regex scraping is not enough (POC finding).
+- The LLM must be swappable: the same workflow runs with the operator's coding-agent session now and with a hosted LLM API provider later.
+- Discovery is separate from classification: finding candidate content and deciding its support status are distinct steps.
+
+Change category: **new module**: an independent application, separate from the API, with an option to run its LLM steps through the operator's coding-agent session.
 
 ## User & Persona
 
-**Primary persona — the IaC-generating AI agent (human in the loop).** An AI
-coding agent or MCP-compatible client that generates or reviews Azure
-infrastructure-as-code on behalf of a developer. The agent reaches for AzLimits
-before emitting or approving IaC, queries relevant limitations with source
-provenance, and uses the results to warn the user or adjust its recommendations.
-A human developer configures the agent's AzLimits token and acts on the warnings.
-
-### Secondary persona
-Developers, platform engineers, architects, and DevOps teams querying the REST
-API / CLI directly (Postman, scripts, PR review) during architecture design and
-release planning. The MVP serves the agent path first; the human API path shares
-the same data and endpoints.
+**Primary persona: the solo operator (project owner).** Runs the refresh workflow and is the only person who writes data. The AI agents and REST callers that read AzLimits benefit indirectly from fresher data.
 
 ## Access Control
 
-Multi-user, flat role model. A user authenticates with GitHub OAuth, accepts the
-EULA, is assigned a Demo license, and generates one or more API tokens. Tokens are
-stored only as hashes and support expiration and revocation. Every protected API
-response validates both token validity and Demo license state before returning
-data; an unauthenticated or unlicensed request is rejected before reaching
-limitation data.
+**Current model (preserved):** consumers (agents and REST callers) authenticate with their existing identity provider sign-in, accept the EULA, receive a Demo license, and use API tokens stored only as hashes. Token validity and license state are checked on every protected request, and access is read-only.
 
-- **Roles:** single `user` role for the MVP. There is no in-product admin role.
-- **Operator (out-of-band):** ingestion runs and source-registry management are
-  performed by the operator outside the product's user-facing access model, using
-  least-privilege credentials — not exposed as a product role in the MVP.
-- **License:** Demo license only for the MVP; checked on every protected request.
-- **Sign-up vs sign-in:** GitHub OAuth is the only identity path. EULA acceptance
-  is a hard precondition for token generation.
+**This change:** no changes to the access model. The refresh workflow is run out-of-band by the solo operator, as `seed.py` is today. It adds no new API endpoint and no new product role.
+
+**Workflow privilege:** the workflow's credentials may write **limitation data only** (sources and limitations). It must never read or write users, licenses, or tokens.
 
 ## Success Criteria
 
+Smallest proving flow (delta for the operator):
+
+1. The operator starts the workflow (an independent application, separate from the API) with the coding-agent option.
+2. The workflow reads the last-run record from the database. If the last run is newer than the configured interval (default 24h), it stops with a message saying when the last run was and when the next run is allowed.
+3. It fetches one source page from the source list.
+4. Findings on the page are extracted and classified into limitation records.
+5. Findings that pass validation are applied to the database (added, changed, or deleted if missing). The run is recorded as the new last run.
+6. The operator sees a run summary: added, changed, unchanged, deleted, and rejected (with reasons).
+
 ### Primary
-- An authenticated, Demo-licensed agent queries AzLimits (via the MCP tool or the
-  single REST search endpoint) about a target Azure service / region / SKU and
-  receives relevant limitation records, each carrying source URL, quote,
-  confidence, and status, drawn from a seeded dataset of ≥ 100 verified records.
+- The operator runs the flow above with the coding-agent option against one source page. Validated findings are applied to the database, the run is recorded as the last run, and a run summary (added / changed / unchanged / deleted / rejected with reasons) is shown.
+- A run started before the configured interval (default 24h) has elapsed since the last recorded run is skipped with an explanatory message.
 
 ### Secondary
-- A human user can call the same REST search endpoint directly (Postman, script,
-  CLI) with their token and receive the identical source-backed results.
+- The workflow refreshes all 10 sources listed in `concept/azure_limitations_POC_report.md` §6, not just one.
 
 ### Guardrails
-- No public result is ever returned without source provenance (source URL + quote)
-  and a confidence / verification state — a result without provenance is a defect.
-- No protected data is returned without a valid, unexpired token AND active Demo
-  license.
-- No secrets or tokens appear in any log.
+- Provenance: no record is applied to the database without source URL, quote, confidence, and verification state.
+- Limitation data only: a run never touches users, licenses, or tokens.
 
 ## Timeline budget
 
-- v1 target: ~3 weeks of after-hours work, achieved via the scope-down below.
-- Effort mode: after-hours only. No hard deadline.
-
-### v1 scope-down (accepted)
-- **Cut live ingestion for v1** — seed the ≥ 100 records from the existing curated
-  `concept/azure_limitations_db.csv` via a manual import. Automated fetch / scrape
-  and scheduled refresh move to v2.
-- **One query core** — a single shared query engine exposed as (a) an MCP tool and
-  (b) one REST search endpoint. Rich REST surface (sorting, grouping, multi-facet
-  filtering) moves to v2.
-- **Defer LLM-assisted extraction to v2** — curated seed data needs no extraction.
-- **All optional functionality out of v1** — web UI, CLI, GitHub Action, VS Code /
-  Copilot integration, JSONL export.
-- **Retained in v1** — full GitHub OAuth + EULA acceptance + Demo license + API
-  token generation / hashing / expiration / revocation, and per-request token +
-  license validation.
+- `delivery_weeks: 3`. The operator said ~3 weeks after-hours "sounds good" and there is no time pressure.
+- Blast radius beyond provenance: none the operator is concerned about (PoC).
 
 ## Functional Requirements
 
-### Authentication & Licensing
-- FR-001: User can authenticate with GitHub OAuth. Priority: must-have
-  > Socrates: Counter-argument considered: "GitHub-only excludes non-GitHub developers." Resolution: kept for MVP — GitHub OAuth is the single identity path; other IdPs are a v2 concern (routed to Open Questions).
-- FR-002: User can accept the EULA. Priority: must-have
-  > Socrates: Counter-argument considered: "click-through EULA has weak legal value for a demo." Resolution: kept — the EULA is a product + audit gate (acceptance is recorded), independent of its legal strength, which is out of scope for the MVP.
-- FR-003: User is assigned a Demo license after accepting the EULA. Priority: must-have
-  > Socrates: Counter-argument considered: "a license abstraction is premature with only one tier." Resolution: kept — the Demo license is the seam future tiers hang off; the MVP implementation stays minimal (single tier, checked per request).
-- FR-004: User can generate an API token (stored only as a hash). Priority: must-have
-  > Socrates: Counter-argument considered: "long-lived tokens are redundant if an OAuth session exists." Resolution: stands — agents need non-interactive tokens; OAuth sessions don't serve the agent path.
-- FR-005: User can expire an API token. Priority: must-have
-  > Socrates: Counter-argument considered: "revocation UI is scope creep for v1 — expiry alone may suffice." Resolution: split — token *expiration* stays must-have; explicit user-initiated *revocation* demoted to nice-to-have (see FR-005b).
-- FR-005b: User can revoke an API token before it expires. Priority: nice-to-have
-- FR-006: System validates token validity and Demo license state before every protected response. Priority: must-have
-  > Socrates: Counter-argument considered: "per-call license validation is overkill vs checking at token issue." Resolution: stands — license state can change mid-token-life (expiry/revocation), so it must be checked per request.
+### Run control
+- FR-001: Operator can run the refresh workflow as an independent application, separate from the API, with an option (parameters, switches) to run its LLM steps through the operator's coding-agent session. Priority: must-have. Change: new
+  > Socrates: Counter-argument considered: "ties the workflow to a chat; the later API-provider version would mean rewriting the steps." Resolution: reworded. The workflow is an independent application (runtime choice recorded in `## Forward: tech-stack`), and the coding-agent session is a run option selected with parameters/switches.
+- FR-002: Operator can configure the minimum interval between runs (default 24h). Priority: must-have. Change: new
+  > Socrates: Counter-argument considered: "premature for manual runs; the operator can decide when to run." Resolution: kept. It guards against misconfiguration and matters more now that runs may be unattended.
+- FR-003: System records each run in the database and skips a run started before the configured interval has elapsed, with a message. Priority: must-have. Change: new
+  > Socrates: No counter-argument; stands as written.
 
-### Limitation Query
-- FR-007: Agent can query limitations through an MCP tool. Priority: must-have
-  > Socrates: Counter-argument considered: "MCP is niche — REST-first reaches more users." Resolution: stands — the agent via MCP is the primary persona; MCP is the differentiating surface.
-- FR-008: User can search limitations through a single REST search endpoint. Priority: must-have
-  > Socrates: Counter-argument considered: "if MCP is primary, REST is redundant for v1." Resolution: stands — REST serves the secondary human persona and is the testing surface for the shared query core.
-- FR-009: User can filter limitation search by Azure region and SKU. Priority: nice-to-have
-  > Socrates: Counter-argument considered: "region/SKU is the differentiator — demoting it guts core value." Resolution: kept as nice-to-have — service/category search proves v1; region/SKU precision is a fast follow. Flagged in Open Questions as the highest-value v1.1 upgrade.
-- FR-010: Each result includes source URL, source title, quote, confidence, status, and verification metadata. Priority: must-have
-  > Socrates: Counter-argument considered: "full quote per result bloats responses." Resolution: stands — provenance (URL + quote) is the product's guardrail; without it a result is worthless.
-- FR-016: User or agent can check the support status of an Azure service (optionally scoped by region / SKU) and receive supported / unsupported / constrained with backing records. Priority: must-have
-  > Note: thin convenience over the same query core as FR-008 — not a separately designed mechanism.
-  > Socrates: Counter-argument considered: "duplicates search — agents can infer status." Resolution: stands — a direct yes/no is materially higher-value for an agent making a go/no-go IaC decision.
+### Sources
+- FR-004: Operator can maintain the suggested sources as a list in the database, seeded from the POC report and from the source URLs of the existing records. Priority: must-have. Change: new
+  > Socrates: Counter-argument considered: "a repo file needs a commit per source change and can drift from the database." Resolution: the source list moves to the database.
 
-### Data & Provenance
-- FR-011: Operator can import a curated dataset of ≥ 100 verified limitation records into the query database. Priority: must-have
-  > Socrates: Counter-argument considered: "100 records is too thin / the CSV may be stale." Resolution: stands — 100 verified, source-backed records beat a larger unverified set for a demo; staleness is tracked via each record's verification metadata.
-- FR-012: System serves only approved / verified records through the API and MCP. Priority: must-have
-  > Socrates: Counter-argument considered: "gating on 'approved' implies a review workflow not yet scoped." Resolution: kept — for v1, the curated import marks records verified at import time; there is no separate review UI. The review-workflow gap is routed to Open Questions.
+### Extraction & classification
+- FR-005: Workflow can fetch a source page and extract candidate limitations from it. Priority: must-have. Change: new
+  > Socrates: No counter-argument; stands as written.
+- FR-006: Workflow can classify findings into the existing record fields (support status, limitation type, confidence, …). Priority: must-have. Change: new
+  > Socrates: No counter-argument; stands as written.
+- FR-007: Workflow rejects any finding without source URL, quote, confidence, and verification state. Priority: must-have. Change: new
+  > Socrates: No counter-argument; stands as written. (With review dropped, this validation is the only gate before writes.)
 
-### Observability & Audit
-- FR-013: System exposes health and readiness endpoints. Priority: must-have
-  > Socrates: Counter-argument considered: "standard infra — low priority for a demo." Resolution: stands — required to operate and to satisfy the observability success criterion.
-- FR-014: System emits structured logs with correlation IDs for audit, usage, and error events. Priority: nice-to-have
-  > Socrates: Counter-argument considered: "structured logging is infra polish, not MVP value." Resolution: demoted — a minimal logging floor (request + error logs, no secrets) moves to NFRs as must-have; full structured/correlated logging becomes nice-to-have for v1.
-- FR-015: System records an audit trail for token generation, EULA acceptance, and license checks. Priority: nice-to-have
-  > Socrates: Counter-argument considered: "audit trail is compliance-shaped — heavy for a demo." Resolution: demoted to nice-to-have for v1; the minimal record of EULA acceptance (needed by FR-002/FR-003) is retained via the logging floor.
+### Apply & report
+- FR-008: Workflow applies validated findings directly to the database (add, change, and delete records missing from a fresh fetch), touching limitation data only. Priority: must-have. Change: new
+  > Socrates (review step, formerly its own FR): Counter-argument considered: "a review step conflicts with unattended runs; nobody is there to approve." Resolution: review dropped; validation alone gates writes.
+  > Socrates (apply): Counter-argument considered: "removals are risky; a finding missed in one fetch (page down, LLM miss) deletes a valid record." Resolution: delete if missing; risk accepted for the PoC.
+- FR-009: Operator sees a run summary (added / changed / unchanged / deleted / rejected with reasons). Priority: must-have. Change: new
+  > Socrates: No counter-argument; stands as written.
+
+### Coverage & provider
+- FR-010: Workflow can refresh all 10 sources from the POC report. Priority: nice-to-have. Change: new
+  > Socrates: No counter-argument; stands as written.
+- FR-011: Operator can run the same workflow with a hosted LLM API provider instead of the coding-agent session. Priority: nice-to-have. Change: new
+  > Socrates: No counter-argument; stands as written. The MVP must not block this swap.
+
+### Preserved
+- FR-012: Agents and REST callers can read limitation data through the existing API endpoints and MCP tool, unchanged. Priority: must-have. Change: preserved
+  > Socrates: No counter-argument; stands as written.
 
 ## User Stories
 
-### US-01: Agent checks Azure limitations before generating IaC
+### US-01: Operator refreshes limitation data from one source
 
-- **Given** an AI agent configured with a valid AzLimits token for a Demo-licensed user
-- **When** the agent queries the AzLimits MCP tool about a target Azure service before emitting IaC
-- **Then** it receives the relevant limitation records, each with source URL, quote, confidence, and status, and can warn the user or adjust the IaC
-
-#### Acceptance Criteria
-- The response is rejected if the token is missing, expired, or the license is inactive.
-- Every returned record carries source provenance (URL + quote) and a confidence / verification state.
-- An empty match returns an explicit empty result, not an error.
-
-### US-02: Developer onboards and generates a token
-
-- **Given** a developer who has not used AzLimits before
-- **When** they log in with GitHub, accept the EULA, and request an API token
-- **Then** a Demo license is assigned and a token is issued (shown once), usable immediately against the REST search endpoint and the MCP tool
+- **Given** the source list has at least one source and the last run is older than the configured interval
+- **When** the operator starts the workflow with the coding-agent option
+- **Then** the workflow fetches the source, classifies findings, applies validated findings to the database, records the run, and shows a run summary
 
 #### Acceptance Criteria
-- A token cannot be generated before the EULA is accepted.
-- The raw token is displayed once and stored only as a hash.
-- Token generation, EULA acceptance, and license assignment are recorded in the audit trail.
+- Findings without provenance appear in the summary as rejected (with reason) and are never applied.
+- A run inside the interval is skipped with a message stating the last run and the next allowed time.
+- Only limitation data changes; users, licenses, and tokens are never touched.
+- Before: data changed only through a manual CSV import (`seed.py`).
 
 ## Business Logic
 
-Given a described Azure configuration (a target service, and optionally a region,
-SKU, or scenario), AzLimits decides which curated limitations apply to it and
-returns them with a support-status verdict and source-backed provenance.
+The workflow decides which statements on a source page are Azure limitations and classifies each one (service, support status, limitation type, confidence), with its exact quote as provenance. It then decides which records to add, update, or delete so the dataset matches the refreshed source.
 
-The rule consumes a user-facing intent — the service the user is about to deploy
-and, optionally, the region, SKU, or scenario they intend to use. Its output is
-the set of applicable limitation records plus a support-status verdict
-(supported / unsupported / constrained). Each returned record is accompanied by
-its source URL, an exact quote or excerpt, a confidence level, and a verification
-state, so the consumer can judge how much to trust it. The user encounters the
-rule at decision time: an AI agent invokes it before generating or reviewing IaC
-and uses the verdict to warn or adjust; a human invokes the same rule through the
-REST search endpoint during design or release planning. The rule is retrieval +
-relevance-matching + support-status classification — not a plain record list.
+The existing domain rule is unchanged: given a described Azure configuration, AzLimits decides which curated limitations apply and returns them with a support-status verdict and source-backed provenance. This change adds two rules on the write side, which run in order:
+
+1. **Classify.** The input is a source page from the source list. The output is a set of candidate limitation records, each with source URL, exact quote, classification, and confidence. A finding without full provenance is rejected and reported with a reason.
+2. **Reconcile.** The input is the validated findings for a refreshed source plus the records currently stored for that source. The output is a set of adds, updates, and deletes (records no longer found on the source are deleted). Hand-seeded records follow the same rules as any other record.
+
+The operator encounters these rules through the run summary after each run. Consumers see them indirectly, as changed records and updated freshness dates through the unchanged API/MCP.
+
+## Constraints & Preserved Behavior
+
+- **Preserved:** the API/MCP read path and its response contract (FR-012). Consumers keep reading limitation data unchanged.
+- **Provenance rule (project hard rule):** no record is stored or served without source URL, quote, confidence, and verification state.
+- **Storage:** run records and the source list get new storage. The existing structure of the limitation data the API reads stays untouched (its records may still be updated, deleted, or purged as described below).
+- **Existing data:** the 93 hand-seeded records are treated like any record when their source is refreshed. They can be updated or deleted. Purging the current records before the workflow's initial run is also acceptable.
+- **Privilege:** the workflow writes limitation data (plus its own run and source-list storage) only, never users, licenses, or tokens.
+- **Existing CI:** the current PR quality checks and exact-SHA release pipeline must stay green.
+- **API deployment unaffected:** adding the workflow must not change how or when the API is deployed.
+- **Same data store:** the workflow writes to the same data store the API reads. There is no separate data store.
+- **Manual seed path:** `seed.py` is deprecated and not supported from now on.
 
 ## Non-Functional Requirements
 
-- All traffic is served over HTTPS only.
-- User-perceived search / query response is < 800 ms p95 over the seeded dataset.
-- Abusive or credential-stuffing request volume is rejected before it reaches
-  limitation data, without locking out a legitimate caller.
-- No secret or token value ever appears in a log or error response.
-- Every public result carries source provenance (URL + quote) and a confidence /
-  verification state — no result is returned without proof.
-- Stale records are identifiable: each record's verification state and age are
-  observable to the consumer.
-- Minimal logging floor: every request and error is logged (with secrets
-  stripped), sufficient for troubleshooting and to evidence EULA / license events.
+- No database credential or LLM provider key appears in logs, run summaries, or stored run records.
+- API/MCP search stays < 800 ms p95 while a refresh run is applying changes.
+- Each record's verification date shows when it was last confirmed by a refresh, so record freshness is observable to consumers.
 
 ## Non-Goals
 
-Functional non-goals:
-- **No full coverage of all Azure services / every limitation** — the MVP is a
-  curated slice; breadth is explicitly not promised.
-- **No guarantee that every limitation is detected** — absence from AzLimits does
-  not mean absence of a limitation.
-- **No automatic remediation or IaC code generation** — AzLimits informs; it does
-  not fix or generate infrastructure.
-- **No full web dashboard / UI** — API + MCP only for v1.
-- **No other clouds (AWS, GCP)** — Azure only.
-- **No advanced auth, billing, or enterprise access controls** — GitHub OAuth +
-  Demo license only.
-
-Non-functional / operational non-goals:
-- **No commitment to a specific LLM provider** — LLM-assisted extraction (a v2
-  concern) will not be tied to one vendor.
-- **No promise of a fixed source-refresh schedule** — refresh cadence is not an
-  MVP guarantee (and live ingestion itself is deferred to v2).
-- **No production-grade compliance certifications** — baseline privacy practices
-  only; no formal certification.
-
-## Forward: v2 (not part of PRD)
-
-Deferred out of v1 by the Phase 3 scope-down — captured here so the next chain
-step can pick them up; NOT part of the PRD schema:
-- Automated/scheduled source ingestion (fetch, scrape, dedupe, refresh metrics).
-- LLM-assisted extraction with preserved provenance/confidence/verification state.
-- Rich REST query surface: sorting, grouping, multi-facet filtering, severity.
-- Region/SKU-precise filtering promoted to must-have (see Open Questions #3).
-- Optional surfaces: web UI, CLI, GitHub Action, VS Code / Copilot integration,
-  JSONL export.
+- **No admin UI or API endpoint:** runs are not triggered and sources are not edited through a dashboard or a new endpoint. The workflow stays out-of-band.
+- **No changelog or notification feed:** consumers get no "what changed" feed or notifications. Changes surface only as updated records and freshness dates.
 
 ## Open Questions
 
-1. **Non-GitHub identity** — GitHub OAuth is the only v1 identity path (FR-001). Whether/when to add other IdPs is deferred. Owner: user. Block: no.
-2. **"Approved / verified" review workflow** — FR-012 serves only verified records, but v1 has no review UI; the curated import marks records verified at import time. How records get re-verified or re-approved after v2 live ingestion is unresolved. Owner: user. Block: no (v1 uses import-time verification).
-3. **Region/SKU precision (FR-009)** — demoted to nice-to-have but is the highest-value v1.1 upgrade, since "supported in region Y with SKU Z" is the sharpest form of the core question. Owner: user. Block: no.
+1. **Source list vs existing source records.** — **Resolved 2026-12-06:** existing source records are treated like all other, normal records. Their source URLs are added to the crawl list. `seed.py` is deprecated and not supported from now on. Owner: user. Block: no.
+
+## Forward: tech-stack (not part of PRD)
+
+- The workflow may run as a GitHub Actions workflow "or similar", as an application independent from the API.
+- First LLM option: Claude Code (the operator's coding-agent session), selected with parameters/switches. Later: OpenRouter or another hosted LLM API provider.
+- Constraints in product terms map to the existing stack: "API deployment unaffected" = Railway deploys; "same data store" = Postgres (Neon); "identity provider sign-in" = GitHub OAuth.

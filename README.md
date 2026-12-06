@@ -9,11 +9,12 @@ It is never required for the PostgreSQL test suite.
 ```powershell
 $env:DATABASE_URL = "postgresql://..."
 uv run alembic upgrade head
-uv run python seed.py concept/azure_limitations_db.csv
 ```
 
-The seed command reports only source and limitation counts. It is repeatable and
-does not run during application startup or deployment.
+> **Deprecated:** `seed.py` (the one-off manual CSV import of
+> `concept/azure_limitations_db.csv`) is deprecated and no longer supported.
+> Limitation data will be maintained by the refresh workflow described in
+> `context/foundation/prd.md` (PRD v2).
 
 ## Tests
 

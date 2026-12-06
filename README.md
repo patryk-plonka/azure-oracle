@@ -26,7 +26,6 @@ environment before running the same checks as pull request CI.
 ```powershell
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
-uv run lefthook install   # once per clone: pre-commit ruff + mypy
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
@@ -339,7 +338,6 @@ Use a disposable PostgreSQL database for `TEST_DATABASE_URL`, distinct from
 ```powershell
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
-uv run lefthook install   # once per clone: pre-commit ruff + mypy
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy .

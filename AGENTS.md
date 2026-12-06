@@ -75,7 +75,6 @@ uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 - Mock outbound HTTP with respx; tests must not reach real external services.
 - Format with `uv run ruff format .` (line length 100, LF endings; `context/`, `concept/` and Markdown are excluded).
 - Tests collect without a database; only PostgreSQL-backed tests need `TEST_DATABASE_URL`. Open sessions through `database.get_session_factory()`, never at import time.
-- Pre-commit hooks (`lefthook.yml`: ruff and mypy on staged files) run through lefthook, a dev dependency. Run `uv run lefthook install` once per clone.
 - New dependencies must pass the dependency audit; CI runs it on every pull request and before every production deploy.
 - Copy `.env.example` to `.env` for local settings; never commit real values.
 

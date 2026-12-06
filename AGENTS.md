@@ -50,13 +50,28 @@ Azure Oracle (AzLimits) is a Python 3.12 FastAPI scaffold for a source-backed Az
 ## Development Commands
 
 - Run `uv sync` to create or update the local environment from `pyproject.toml` and `uv.lock`.
-- Run `uv run python main.py` to execute the current scaffold entry point.
+- Run the API locally with `uv run uvicorn main:app --reload` (needs `DATABASE_URL`); production on Railway runs `alembic upgrade head` then uvicorn (see `railway.json`).
+- Apply schema changes with `uv run alembic upgrade head`.
 - Use `uv` for dependency changes; update both `pyproject.toml` and `uv.lock` through its normal workflow.
 
 ## Code and Tests
 
-Use Python 3.12 or later, as declared in `pyproject.toml`. The repository currently has no configured linter, formatter, test suite, or GitHub Actions workflow; add focused tests alongside any new behavior and document the command when introducing the test runner.
+Use Python 3.12 or later, as declared in `pyproject.toml`. Add focused tests alongside any new behavior in `tests/`.
+
+Run the same checks as pull request CI (`.github/workflows/pr-quality.yml`):
+
+```bash
+uv sync --locked --group dev
+uv run ruff check .
+uv run mypy .
+uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+```
+
+- PostgreSQL-backed tests need `TEST_DATABASE_URL` pointing at a disposable database, never the operator or Railway database.
+- Coverage is branch coverage with `fail_under = 88` in `pyproject.toml`; do not lower it without an explicit, reviewed policy change.
+- Mock outbound HTTP with respx; tests must not reach real external services.
+- `lefthook.yml` defines pre-commit ruff and mypy on staged files, but runs only when lefthook is installed locally.
 
 ## Commits
 
-The history contains only the initial commit, so no commit-prefix convention is established. Keep commit subjects concise and imperative. Before opening a pull request, run the executable and any focused tests introduced by the change.
+Use Conventional Commits, as the history does: `type(scope): subject` with types `feat`, `fix`, `chore`, `docs`, `test` (e.g. `docs(skill): record implementation review and triage`). Keep subjects concise and imperative. Before opening a pull request, run the CI checks above.

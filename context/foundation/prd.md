@@ -4,7 +4,7 @@ version: 2
 status: draft
 created: 2026-12-06
 context_type: brownfield
-product_type: api              # existing; this change adds a data-pipeline surface (data-pipeline)
+product_type: data-pipeline    # this change; the existing product (api) is described in Current System Overview and PRD v1
 target_scale:
   users: small                  # unchanged: one operator writes; existing consumers read
   qps: low

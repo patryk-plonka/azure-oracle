@@ -3,8 +3,7 @@ project: "AzLimits"
 context_type: brownfield
 created: 2026-12-05
 updated: 2026-12-06
-product_type: api              # existing; this change adds a data-pipeline surface
-added_product_type: data-pipeline
+product_type: data-pipeline    # this change; the existing product (api) is described in Current System
 target_scale:
   users: small                  # unchanged: one operator writes; existing consumers read
   qps: low

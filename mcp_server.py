@@ -133,9 +133,7 @@ class AzLimitsApiClient:
                 "azlimits_authentication_error: check the configured API token."
             )
         if response.status_code == 403:
-            raise AzLimitsLicenseError(
-                "azlimits_license_error: check the active Demo license."
-            )
+            raise AzLimitsLicenseError("azlimits_license_error: check the active Demo license.")
         if response.status_code != 200:
             raise AzLimitsUpstreamUnavailableError(
                 "azlimits_upstream_unavailable: retry when the API is available."
@@ -186,7 +184,9 @@ def search_limitations(
 ) -> CallToolResult:
     """Search the protected AzLimits REST API without accepting credentials as inputs."""
     try:
-        return _tool_success(AzLimitsApiClient.from_environment().search_limitations(q, region, sku))
+        return _tool_success(
+            AzLimitsApiClient.from_environment().search_limitations(q, region, sku)
+        )
     except AzLimitsMcpError as error:
         # MCP v2 wraps raised tool exceptions with its own prefix. Return the already
         # safe result directly so callers can reliably identify the stable error code.

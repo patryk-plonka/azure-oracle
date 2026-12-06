@@ -361,6 +361,5 @@ def test_git_records_each_client_alias_as_a_symlink(alias: str) -> None:
         f".gitignore allows the path and that the alias has been added."
     )
     assert mode == SYMLINK_MODE, (
-        f"Git records {alias} with mode {mode} instead of {SYMLINK_MODE} (symlink). "
-        f"{SYMLINK_HINT}"
+        f"Git records {alias} with mode {mode} instead of {SYMLINK_MODE} (symlink). {SYMLINK_HINT}"
     )

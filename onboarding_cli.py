@@ -21,7 +21,9 @@ from schemas import EulaAcceptanceResponse, EulaDocumentResponse, TokenCreateRes
 _TIMEOUT = httpx.Timeout(10.0)
 _MAX_RESPONSE_BYTES = 1_048_576
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
-_TERMINAL_CONTROL_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_TERMINAL_CONTROL_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"
+)
 
 
 class OnboardingCliError(Exception):
@@ -145,9 +147,7 @@ class OnboardingApiClient:
             EulaDocumentResponse,
         )
 
-    def accept_eula(
-        self, onboarding_credential: str, version: str
-    ) -> EulaAcceptanceResponse:
+    def accept_eula(self, onboarding_credential: str, version: str) -> EulaAcceptanceResponse:
         return self._request_model(
             "POST",
             "/auth/eula/accept",
@@ -206,7 +206,9 @@ class OnboardingApiClient:
 def build_parser() -> argparse.ArgumentParser:
     """Build the non-secret command-line interface."""
     parser = argparse.ArgumentParser(description="Start AzLimits API onboarding.")
-    parser.add_argument("--api-base-url", required=True, help="HTTPS API origin, or loopback HTTP origin.")
+    parser.add_argument(
+        "--api-base-url", required=True, help="HTTPS API origin, or loopback HTTP origin."
+    )
     parser.add_argument("--token-name", help="Optional name for the API token.")
     return parser
 
@@ -222,9 +224,7 @@ def _read_affirmative_confirmation(
     return response.strip().lower() == "yes"
 
 
-def _read_token_name(
-    supplied_name: str | None, input_fn: Callable[[str], str]
-) -> str | None:
+def _read_token_name(supplied_name: str | None, input_fn: Callable[[str], str]) -> str | None:
     if supplied_name is not None:
         return supplied_name.strip() or None
     try:
@@ -240,7 +240,9 @@ def _confirm_terminal_reveal(
 ) -> bool:
     """Validate the terminal boundary and separate consent before issuing a token."""
     if not handoff.is_interactive():
-        output("Token creation requires interactive terminal input and output; no token was created.")
+        output(
+            "Token creation requires interactive terminal input and output; no token was created."
+        )
         return False
 
     output(
@@ -268,9 +270,7 @@ def run_onboarding(
     try:
         client.open_login(browser_opener)
         output("Complete GitHub consent in the browser.")
-        onboarding_credential = hidden_input(
-            "Paste the callback onboarding credential (hidden): "
-        )
+        onboarding_credential = hidden_input("Paste the callback onboarding credential (hidden): ")
         eula = client.get_eula(_validate_credential(onboarding_credential))
     except (EOFError, KeyboardInterrupt):
         output("Onboarding cancelled before EULA acceptance.")

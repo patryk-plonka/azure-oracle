@@ -8,7 +8,7 @@ from fastapi.exceptions import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from database import create_session_factory
+from database import get_session_factory
 from models import License, Token, User
 
 TOKEN_HASH_SALT = os.getenv("TOKEN_HASH_SALT")
@@ -17,11 +17,9 @@ if not TOKEN_HASH_SALT:
 
 _TOKEN_HASH_SALT: str = TOKEN_HASH_SALT  # type: ignore[assignment]
 
-SessionFactory = create_session_factory()
-
 
 def get_db() -> Generator[Session, None, None]:
-    db = SessionFactory()
+    db = get_session_factory()()
     try:
         yield db
     finally:
@@ -47,9 +45,7 @@ def get_current_user(
     raw_token = authorization.removeprefix("Bearer ")
     token_hash = hash_token(raw_token)
 
-    token_row = db.scalar(
-        select(Token).where(Token.token_hash == token_hash)
-    )
+    token_row = db.scalar(select(Token).where(Token.token_hash == token_hash))
     if token_row is None:
         raise HTTPException(status_code=401, detail="Invalid token")
 

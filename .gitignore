@@ -18,6 +18,10 @@ htmlcov/
 .pyright/
 .ruff_cache/
 
+# Generated packaging metadata (rewritten by uv sync / uv run)
+*.egg-info/
+requirements-audit.txt
+
 # Local configuration and secrets
 .env
 .env.*

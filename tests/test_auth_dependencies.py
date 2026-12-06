@@ -74,7 +74,9 @@ class TestGetCurrentUser:
             get_current_user(authorization=f"Bearer {raw}", db=auth_db_session)
         assert exc.value.status_code == 401
 
-    def test_valid_token(self, auth_db_session: Session, seeded_user: User, seeded_token: tuple[str, Token]):
+    def test_valid_token(
+        self, auth_db_session: Session, seeded_user: User, seeded_token: tuple[str, Token]
+    ):
         raw, _ = seeded_token
         user = get_current_user(authorization=f"Bearer {raw}", db=auth_db_session)
         assert user.id == seeded_user.id

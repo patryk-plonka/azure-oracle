@@ -26,9 +26,13 @@ environment before running the same checks as pull request CI.
 ```powershell
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
+uv run lefthook install   # once per clone: pre-commit ruff + mypy
 uv run ruff check .
+uv run ruff format --check .
 uv run mypy .
 uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+uv export --locked --no-hashes --format requirements-txt --no-emit-project --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ```
 
 Coverage measures application modules with line and branch coverage; tests,
@@ -335,7 +339,11 @@ Use a disposable PostgreSQL database for `TEST_DATABASE_URL`, distinct from
 ```powershell
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
+uv run lefthook install   # once per clone: pre-commit ruff + mypy
 uv run ruff check .
+uv run ruff format --check .
 uv run mypy .
 uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+uv export --locked --no-hashes --format requirements-txt --no-emit-project --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ```

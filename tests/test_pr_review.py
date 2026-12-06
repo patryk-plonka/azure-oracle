@@ -192,10 +192,7 @@ def test_context_is_bounded_at_files_and_utf8_boundaries() -> None:
         {"filename": "first.py", "patch": "+print('first')"},
         {"filename": "logo.png"},
         {"filename": "large.py", "patch": "+é" * MAX_CONTEXT_BYTES},
-        *(
-            {"filename": f"extra-{index}.py", "patch": "+x"}
-            for index in range(MAX_FILES)
-        ),
+        *({"filename": f"extra-{index}.py", "patch": "+x"} for index in range(MAX_FILES)),
     ]
 
     context = assemble_context(
@@ -229,9 +226,9 @@ def test_github_transport_exact_paths_headers_pagination_and_create(config: Work
         return_value=httpx.Response(200, json={"head": {"sha": HEAD_SHA}})
     )
     page_one = [{"filename": f"file-{index}.py", "patch": "+x"} for index in range(100)]
-    files_one = respx.get(
-        f"{GITHUB_BASE}/pulls/17/files", params={"per_page": 50, "page": 1}
-    ).mock(return_value=httpx.Response(200, json=page_one))
+    files_one = respx.get(f"{GITHUB_BASE}/pulls/17/files", params={"per_page": 50, "page": 1}).mock(
+        return_value=httpx.Response(200, json=page_one)
+    )
     comments = respx.get(
         f"{GITHUB_BASE}/issues/17/comments", params={"per_page": 100, "page": 1}
     ).mock(return_value=httpx.Response(200, json=[]))
@@ -376,9 +373,7 @@ def test_nonretryable_provider_statuses_fail_once(config: WorkerConfig, status: 
     route = respx.post(OPENROUTER_URL).mock(return_value=httpx.Response(status, text=SENTINEL))
 
     with pytest.raises(ProviderError) as captured:
-        OpenRouterClient(config).request(
-            "rubric", ReviewContext("patch", 1, 0, 0, 5, False)
-        )
+        OpenRouterClient(config).request("rubric", ReviewContext("patch", 1, 0, 0, 5, False))
 
     assert route.call_count == 1
     assert SENTINEL not in str(captured.value)
@@ -390,9 +385,7 @@ def test_connection_and_timeout_retry_twice(config: WorkerConfig, failure: Excep
     route = respx.post(OPENROUTER_URL).mock(side_effect=failure)
 
     with pytest.raises(ProviderError, match="unavailable") as captured:
-        OpenRouterClient(config).request(
-            "rubric", ReviewContext("patch", 1, 0, 0, 5, False)
-        )
+        OpenRouterClient(config).request("rubric", ReviewContext("patch", 1, 0, 0, 5, False))
 
     assert route.call_count == 2
     assert SENTINEL not in str(captured.value)
@@ -418,9 +411,7 @@ def test_empty_malformed_or_unsupported_provider_output_is_not_retried(
     route = respx.post(OPENROUTER_URL).mock(return_value=httpx.Response(200, json=payload))
 
     with pytest.raises(ResponseValidationError) as captured:
-        OpenRouterClient(config).request(
-            "rubric", ReviewContext("patch", 1, 0, 0, 5, False)
-        )
+        OpenRouterClient(config).request("rubric", ReviewContext("patch", 1, 0, 0, 5, False))
 
     assert route.call_count == 1
     assert SENTINEL not in str(captured.value)
@@ -433,9 +424,7 @@ def test_oversized_provider_output_is_rejected(config: WorkerConfig) -> None:
     )
 
     with pytest.raises(ResponseValidationError, match="too large"):
-        OpenRouterClient(config).request(
-            "rubric", ReviewContext("patch", 1, 0, 0, 5, False)
-        )
+        OpenRouterClient(config).request("rubric", ReviewContext("patch", 1, 0, 0, 5, False))
     assert route.call_count == 1
 
 
@@ -478,10 +467,7 @@ def test_rendering_empty_sections_and_safe_notices(review_result: ReviewResult) 
         "requested",
     )
 
-    assert (
-        "No evidence-backed findings were identified across 1 reviewed textual file"
-        in rendered
-    )
+    assert "No evidence-backed findings were identified across 1 reviewed textual file" in rendered
     assert "not an approval or a clean bill of health" in rendered
     assert "No concrete test gap was identified" in rendered
     assert "Residual uncertainty remains" in rendered
@@ -528,7 +514,12 @@ def test_run_end_to_end_with_injected_boundaries(
     provider = FakeProvider(ProviderResult(review_result, "returned/model"))
     monkeypatch.setattr(pr_review, "RUBRIC_PATH", Path(".github/pr-ai-review-rubric.md"))
 
-    pr_review.run(config, PullRequestEvent(number=17, head_sha=HEAD_SHA, base_sha=BASE_SHA), github, provider)  # type: ignore[arg-type]
+    pr_review.run(
+        config,
+        PullRequestEvent(number=17, head_sha=HEAD_SHA, base_sha=BASE_SHA),
+        github,  # type: ignore[arg-type]
+        provider,  # type: ignore[arg-type]
+    )
 
     assert len(provider.calls) == 1
     assert "Provenance completeness" in provider.calls[0][0]

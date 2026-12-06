@@ -21,8 +21,12 @@ def _login_state(client: TestClient) -> str:
 
 
 def _register_github(router: respx.MockRouter, github_id: int = 7, login: str = "octocat") -> None:
-    router.post(GITHUB_TOKEN_URL).mock(return_value=Response(200, json={"access_token": "github-access-token"}))
-    router.get(GITHUB_USER_API).mock(return_value=Response(200, json={"id": github_id, "login": login}))
+    router.post(GITHUB_TOKEN_URL).mock(
+        return_value=Response(200, json={"access_token": "github-access-token"})
+    )
+    router.get(GITHUB_USER_API).mock(
+        return_value=Response(200, json={"id": github_id, "login": login})
+    )
 
 
 def test_login_persists_only_hash_of_opaque_state(auth_db_session: Session):
@@ -58,7 +62,12 @@ def test_callback_consumes_state_once_and_creates_owned_onboarding_grant(auth_db
 
 
 def test_expired_and_malformed_state_are_rejected(auth_db_session: Session):
-    auth_db_session.add(OAuthState(state_hash=hash_token("expired-state"), expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+    auth_db_session.add(
+        OAuthState(
+            state_hash=hash_token("expired-state"),
+            expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
+    )
     auth_db_session.commit()
     with TestClient(app, base_url="http://localhost") as client:
         expired = client.get("/auth/callback", params={"code": "code", "state": "expired-state"})
@@ -78,5 +87,7 @@ def test_multiple_states_for_one_identity_create_one_user(auth_db_session: Sessi
     assert second.status_code == 200
     users = auth_db_session.scalars(select(User).where(User.github_id == 99)).all()
     assert len(users) == 1
-    grants = auth_db_session.scalars(select(AuthGrant).where(AuthGrant.user_id == users[0].id)).all()
+    grants = auth_db_session.scalars(
+        select(AuthGrant).where(AuthGrant.user_id == users[0].id)
+    ).all()
     assert len(grants) == 2

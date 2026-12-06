@@ -95,9 +95,7 @@ def _load_up_status(path: Path) -> str:
             "railway_up_ambiguous", "Railway deployment result has no unique terminal status."
         )
     if terminal_statuses[0] != "success":
-        raise VerificationError(
-            "railway_up_failed", "Railway reported an unsuccessful deployment."
-        )
+        raise VerificationError("railway_up_failed", "Railway reported an unsuccessful deployment.")
     return "SUCCESS"
 
 
@@ -133,9 +131,7 @@ def _deployment_for_sha(path: Path, expected_sha: str) -> dict[str, str]:
     status = deployment.get("status")
     created_at = deployment.get("createdAt")
     if not isinstance(deployment_id, str):
-        raise VerificationError(
-            "railway_deployment_invalid", "Railway deployment ID is invalid."
-        )
+        raise VerificationError("railway_deployment_invalid", "Railway deployment ID is invalid.")
     try:
         UUID(deployment_id)
     except ValueError as exc:
@@ -189,9 +185,7 @@ def _check_endpoint(
             last_code = "verification_timeout"
             break
         try:
-            response = client.get(
-                url, timeout=min(policy.request_timeout_seconds, remaining)
-            )
+            response = client.get(url, timeout=min(policy.request_timeout_seconds, remaining))
         except httpx.RequestError:
             last_code = "request_timeout"
         else:
@@ -200,9 +194,7 @@ def _check_endpoint(
                     "cross_origin_response", "Endpoint response changed HTTPS origin."
                 )
             if response.is_redirect:
-                raise VerificationError(
-                    "redirect_rejected", "Endpoint redirects are not accepted."
-                )
+                raise VerificationError("redirect_rejected", "Endpoint redirects are not accepted.")
             if response.status_code == 200:
                 if expected_sha is None:
                     return {
@@ -310,9 +302,7 @@ def verify_release(
     sleeper: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     started_at = _utc_now()
-    safe_expected_sha = (
-        expected_sha if _FULL_GIT_SHA.fullmatch(expected_sha) is not None else None
-    )
+    safe_expected_sha = expected_sha if _FULL_GIT_SHA.fullmatch(expected_sha) is not None else None
     github_run_id = os.environ.get("GITHUB_RUN_ID")
     evidence: dict[str, Any] = {
         "schema_version": 1,

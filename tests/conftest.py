@@ -11,7 +11,7 @@ os.environ.setdefault("GITHUB_OAUTH_CLIENT_ID", "test-client-id")
 os.environ.setdefault("GITHUB_OAUTH_CLIENT_SECRET", "test-client-secret")
 os.environ.setdefault("TOKEN_HASH_SALT", "test-token-hash-salt")
 
-# Route auth.py's SessionFactory to the test database
+# Route the lazily created session factory (database.get_session_factory) to the test database
 _test_db_url = os.getenv("TEST_DATABASE_URL", "")
 if _test_db_url:
     os.environ["DATABASE_URL"] = _test_db_url

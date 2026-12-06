@@ -35,6 +35,8 @@ dev = [
     "mypy>=1.17.0",
     "respx>=0.23.1",
     "types-pyyaml>=6.0.12.20250822",
+    "pip-audit>=2.10.1",
+    "lefthook>=2.3.1",
 ]
 
 [tool.pytest.ini_options]
@@ -55,6 +57,24 @@ show_missing = true
 skip_covered = false
 fail_under = 88
 
+[tool.ruff]
+line-length = 100
+extend-exclude = ["context", "concept", "*.md"]
+
+[tool.ruff.lint]
+# Execute bits are meaningless on this repository's Windows-hosted checkouts
+# (git core.fileMode = false), so the shebang/executable check only misfires.
+extend-ignore = ["EXE002"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
 [tool.mypy]
 files = ["."]
 explicit_package_bases = true
+
+# Stricter typing for the refresh workflow package (see AGENTS.md, PRD v2).
+[[tool.mypy.overrides]]
+module = ["refresh.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true

@@ -25,9 +25,7 @@ def _scrub_traceback(exc: Exception) -> str:
     lines: list[str] = []
     lines.append("Traceback (most recent call last):\n")
     for frame in extracted:
-        lines.append(
-            f'  File "{frame.filename}", line {frame.lineno}, in {frame.name}\n'
-        )
+        lines.append(f'  File "{frame.filename}", line {frame.lineno}, in {frame.name}\n')
         if frame.line:
             lines.append(f"    {frame.line}\n")
     lines.extend(traceback.format_exception_only(type(exc), exc))
@@ -68,9 +66,7 @@ def log_request(method: str, path: str, status_code: int, duration_ms: float) ->
 
 def log_unhandled_exception(exc: Exception) -> None:
     """Emit a traceback whose frame locals cannot expose secret values."""
-    error_logger.error(
-        "Unhandled exception: %s\n%s", type(exc).__name__, _scrub_traceback(exc)
-    )
+    error_logger.error("Unhandled exception: %s\n%s", type(exc).__name__, _scrub_traceback(exc))
 
 
 class RequestLoggingMiddleware:

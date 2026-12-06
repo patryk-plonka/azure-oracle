@@ -1,5 +1,6 @@
 import os
 from collections.abc import Callable
+from functools import cache
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import make_url
@@ -41,3 +42,13 @@ def create_database_engine(database_url: str | None = None) -> Engine:
 
 def create_session_factory(database_url: str | None = None) -> Callable[[], Session]:
     return sessionmaker(bind=create_database_engine(database_url), expire_on_commit=False)
+
+
+@cache
+def get_session_factory() -> Callable[[], Session]:
+    """Return the process-wide session factory, created on first use.
+
+    Building it lazily keeps imports free of database configuration, so modules
+    and tests that never open a session do not need DATABASE_URL.
+    """
+    return create_session_factory()

@@ -63,14 +63,21 @@ Run the same checks as pull request CI (`.github/workflows/pr-quality.yml`):
 ```bash
 uv sync --locked --group dev
 uv run ruff check .
+uv run ruff format --check .
 uv run mypy .
 uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+uv export --locked --no-hashes --format requirements-txt --no-emit-project --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ```
 
 - PostgreSQL-backed tests need `TEST_DATABASE_URL` pointing at a disposable database, never the operator or Railway database.
 - Coverage is branch coverage with `fail_under = 88` in `pyproject.toml`; do not lower it without an explicit, reviewed policy change.
 - Mock outbound HTTP with respx; tests must not reach real external services.
-- `lefthook.yml` defines pre-commit ruff and mypy on staged files, but runs only when lefthook is installed locally.
+- Format with `uv run ruff format .` (line length 100, LF endings; `context/`, `concept/` and Markdown are excluded).
+- Tests collect without a database; only PostgreSQL-backed tests need `TEST_DATABASE_URL`. Open sessions through `database.get_session_factory()`, never at import time.
+- Pre-commit hooks (`lefthook.yml`: ruff and mypy on staged files) run through lefthook, a dev dependency. Run `uv run lefthook install` once per clone.
+- New dependencies must pass the dependency audit; CI runs it on every pull request and before every production deploy.
+- Copy `.env.example` to `.env` for local settings; never commit real values.
 
 ## Commits
 

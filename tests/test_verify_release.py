@@ -99,9 +99,7 @@ def test_success_correlates_deployment_and_checks_version_before_health(
     evidence = _run(tmp_path, handler, summary_path=summary_path)
 
     assert requested_paths == ["/version", "/health"]
-    assert evidence == json.loads(
-        (tmp_path / "release-evidence.json").read_text(encoding="utf-8")
-    )
+    assert evidence == json.loads((tmp_path / "release-evidence.json").read_text(encoding="utf-8"))
     assert evidence["source_git_sha"] == FULL_SHA
     assert evidence["quality"] == {"github_run_id": "123456"}
     assert evidence["railway"] == {
@@ -133,9 +131,7 @@ def test_rejects_mismatched_unknown_or_malformed_runtime_sha(
         _run(tmp_path, handler)
 
     assert error.value.code in {"version_sha_mismatch", "version_invalid_sha"}
-    evidence = json.loads(
-        (tmp_path / "release-evidence.json").read_text(encoding="utf-8")
-    )
+    evidence = json.loads((tmp_path / "release-evidence.json").read_text(encoding="utf-8"))
     assert evidence["verification"]["status"] == "failed"
 
 
@@ -147,9 +143,7 @@ def test_rejects_mismatched_unknown_or_malformed_runtime_sha(
         httpx.Response(200, json=[FULL_SHA]),
     ],
 )
-def test_rejects_malformed_version_json(
-    tmp_path: Path, response: httpx.Response
-) -> None:
+def test_rejects_malformed_version_json(tmp_path: Path, response: httpx.Response) -> None:
     with pytest.raises(VerificationError) as error:
         _run(tmp_path, lambda request: response)
 
@@ -224,9 +218,7 @@ def test_cross_origin_response_is_rejected() -> None:
     foreign_request = httpx.Request("GET", "https://attacker.example/version")
     response = httpx.Response(200, request=foreign_request)
 
-    assert not _response_has_expected_origin(
-        response, ("https", "azlimits.example", None)
-    )
+    assert not _response_has_expected_origin(response, ("https", "azlimits.example", None))
 
 
 @pytest.mark.parametrize(
@@ -314,9 +306,7 @@ def test_correlation_uses_railway_cli_message_field(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("terminal_status", ["failed", "crashed"])
-def test_failed_railway_up_status_is_rejected(
-    tmp_path: Path, terminal_status: str
-) -> None:
+def test_failed_railway_up_status_is_rejected(tmp_path: Path, terminal_status: str) -> None:
     with pytest.raises(VerificationError) as error:
         _run(
             tmp_path,

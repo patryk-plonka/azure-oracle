@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse
 
 from auth import hash_token, require_active_license
-from database import create_session_factory
+from database import get_session_factory
 from logging_middleware import (
     RequestLoggingMiddleware,
     SuppressUvicornAccessLogFilter,
@@ -104,11 +104,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
 
 
-SessionFactory = create_session_factory()
-
-
 def get_db() -> Generator[Session, None, None]:
-    db = SessionFactory()
+    db = get_session_factory()()
     try:
         yield db
     finally:
@@ -318,14 +315,26 @@ def accept_eula(
         if user.eula_version != EULA_VERSION or user.eula_accepted_at is None:
             user.eula_version = EULA_VERSION
             user.eula_accepted_at = now
-            db.add(LifecycleEvent(user_id=user.id, event_type="eula_accepted", metadata_json=f'{{"eula_version":"{EULA_VERSION}"}}'))
+            db.add(
+                LifecycleEvent(
+                    user_id=user.id,
+                    event_type="eula_accepted",
+                    metadata_json=f'{{"eula_version":"{EULA_VERSION}"}}',
+                )
+            )
         active_license = db.scalar(
             select(License).where(License.user_id == user.id, License.is_active.is_(True))
         )
         if active_license is None:
             active_license = License(user_id=user.id, license_type="demo", is_active=True)
             db.add(active_license)
-            db.add(LifecycleEvent(user_id=user.id, event_type="demo_license_assigned", metadata_json='{"license_type":"demo"}'))
+            db.add(
+                LifecycleEvent(
+                    user_id=user.id,
+                    event_type="demo_license_assigned",
+                    metadata_json='{"license_type":"demo"}',
+                )
+            )
             db.flush()
         db.add(
             AuthGrant(
@@ -438,7 +447,9 @@ def expire_token(
         raise HTTPException(status_code=404, detail="Token not found")
     token.expires_at = datetime.now(UTC)
     db.commit()
-    return TokenExpirationResponse(expired=True, token_id=str(token.id), expires_at=token.expires_at)
+    return TokenExpirationResponse(
+        expired=True, token_id=str(token.id), expires_at=token.expires_at
+    )
 
 
 @app.get("/auth/probe")
@@ -455,8 +466,10 @@ def limitations_search(
     db: Session = Depends(get_db),  # noqa: B008
 ) -> SearchResponse:
     resolved_service = resolve_query(q)
-    statement = select(Limitation).options(joinedload(Limitation.source)).where(
-        Limitation.verification_state == "verified"
+    statement = (
+        select(Limitation)
+        .options(joinedload(Limitation.source))
+        .where(Limitation.verification_state == "verified")
     )
     if resolved_service is not None:
         statement = statement.where(Limitation.service == resolved_service)

@@ -36,9 +36,7 @@ def test_load_release_git_sha_returns_unknown_when_metadata_is_absent(tmp_path: 
         [FULL_GIT_SHA],
     ],
 )
-def test_load_release_git_sha_rejects_invalid_metadata(
-    tmp_path: Path, metadata: object
-) -> None:
+def test_load_release_git_sha_rejects_invalid_metadata(tmp_path: Path, metadata: object) -> None:
     metadata_path = tmp_path / "release.json"
     write_metadata(metadata_path, metadata)
 

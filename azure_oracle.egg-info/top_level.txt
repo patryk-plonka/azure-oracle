@@ -1,2 +1,0 @@
-onboarding_cli
-schemas

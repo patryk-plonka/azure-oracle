@@ -16,6 +16,37 @@ Azure Oracle (AzLimits) is a Python 3.12 FastAPI scaffold for a source-backed Az
 - `context/foundation/` is the project handoff: consult `archive/2026-12-06-prd.md` (PRD v1) for the MVP requirements and guardrails, `prd.md` (PRD v2) for the active refresh-workflow change, and `tech-stack.md` for the chosen tooling and deployment direction.
 - `context/archive/` is immutable. Do not edit archived material; create a new change instead.
 
+## Refresh Workflow (PRD v2) — Module Layout
+
+- The limitation-data refresh workflow is an independent application. Put it in its own
+  package (e.g. `refresh/`), not in the repository root beside `main.py`. This is the
+  deliberate package-layout exception to the root-layout rule above.
+- The workflow must not import from `main.py`, `auth.py`, or FastAPI dependencies. It may
+  import `models.py` (`Source` and `Limitation` only), `database.py`
+  (`create_session_factory` / `create_database_engine`), and `schemas.py`.
+- Open DB sessions explicitly from `create_session_factory()` in a `with` block; never use
+  the request-scoped `get_db` dependency.
+- Write boundary: the workflow writes only limitation data (`Source`, `Limitation`) plus its own
+  run-record and source-list tables. Never read or write `User`, `License`, `Token`,
+  `LifecycleEvent`, `AuthGrant` or `OAuthState`. A test must assert this.
+- Schema changes for run records and the source list go through a new Alembic revision in
+  `migrations/versions/`. Do not alter existing limitation columns that the API reads.
+
+## Refresh Workflow — Types and LLM Boundary
+
+- Every function in the refresh package has full parameter and return annotations.
+- Every LLM response is parsed into a Pydantic model before use. Reject (do not coerce) any
+  finding missing source_url, quote, confidence, or verification_state, and record the
+  rejection reason for the run summary.
+- The LLM sits behind one interface (e.g. `class Classifier(Protocol)`) with one
+  implementation per backend. The Claude Code backend is selected by a CLI switch; a hosted
+  API backend (e.g. OpenRouter) is added later as another implementation without changing
+  callers.
+- Tests never call a real LLM or fetch real pages: use a fake Classifier and respx-mocked
+  HTTP. The quote check (the quote must appear in the fetched page text) is unit-tested.
+- No LLM provider key, database URL or token may appear in logs, run summaries, or stored
+  run records.
+
 ## Development Commands
 
 - Run `uv sync` to create or update the local environment from `pyproject.toml` and `uv.lock`.

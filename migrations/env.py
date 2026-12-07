@@ -5,13 +5,15 @@ from sqlalchemy import pool
 
 from database import create_database_engine
 from models import Base
+from refresh.models import RefreshBase
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
+# The refresh workflow keeps its tables on its own declarative base (AGENTS.md).
+target_metadata = [Base.metadata, RefreshBase.metadata]
 
 
 def run_migrations_offline() -> None:

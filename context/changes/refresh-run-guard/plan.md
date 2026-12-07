@@ -327,13 +327,13 @@ The new revision is additive (one new table). Downgrade drops it. Existing table
 
 #### Automated
 
-- [ ] 1.1 Ruff check and format check pass
-- [ ] 1.2 mypy passes with the strict refresh override
-- [ ] 1.3 Static import-boundary test passes without TEST_DATABASE_URL
-- [ ] 1.4 refresh_runs migration round-trip test passes
-- [ ] 1.6 refresh_runs drift test (compare_metadata filtered to refresh_runs) and env.py metadata assertion pass
-- [ ] 1.7 Full alembic check passes after declaring uq_licenses_active_user on License
-- [ ] 1.8 CI tests job runs alembic upgrade head and alembic check
+- [x] 1.1 Ruff check and format check pass
+- [x] 1.2 mypy passes with the strict refresh override
+- [x] 1.3 Static import-boundary test passes without TEST_DATABASE_URL
+- [x] 1.4 refresh_runs migration round-trip test passes
+- [x] 1.6 refresh_runs drift test (compare_metadata filtered to refresh_runs) and env.py metadata assertion pass
+- [x] 1.7 Full alembic check passes after declaring uq_licenses_active_user on License
+- [x] 1.8 CI tests job runs alembic upgrade head and alembic check
 
 ### Phase 2: Run guard and run lifecycle
 

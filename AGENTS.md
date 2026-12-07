@@ -62,6 +62,7 @@ Run the same checks as pull request CI (`.github/workflows/pr-quality.yml`):
 
 ```bash
 uv sync --locked --group dev
+DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head && DATABASE_URL="$TEST_DATABASE_URL" uv run alembic check  # disposable DB only
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy .

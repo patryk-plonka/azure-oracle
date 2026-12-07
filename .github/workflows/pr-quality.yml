@@ -85,4 +85,12 @@ jobs:
           version: "0.12.1"
       - run: uv python install 3.12
       - run: uv sync --locked --group dev
+      - name: Schema drift check (alembic check)
+        # PR-only: the same file is reused via workflow_call by the production
+        # deploy, and that pipeline must stay unchanged (PRD v2).
+        # DATABASE_URL is set inline from the isolated TEST_DATABASE_URL service.
+        if: github.event_name == 'pull_request'
+        run: >-
+          DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head &&
+          DATABASE_URL="$TEST_DATABASE_URL" uv run alembic check
       - run: uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing

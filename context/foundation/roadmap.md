@@ -64,7 +64,7 @@ Decided automatically from the PRD, baseline, and tech-stack (no interview). Rev
   - Alternative `quality` — reasonable because the previous roadmap used it and the provenance guardrail is a hard rule. You'd pick this when write-side safety (delete-if-missing, write boundary) should be hardened before the first applied run, at the cost of a slower path to `S-04`.
 - **North star: `S-04` — operator refreshes one source end-to-end** — confidence: medium. Evidence: the primary success criterion literally describes this flow: "Validated findings are applied to the database, the run is recorded as the last run, and a run summary … is shown."
   - Alternative `S-03` — reasonable when the most uncertain part is whether the LLM produces findings whose quotes actually appear on the page. You'd pick this when you want to stop and judge extraction quality before building reconcile/apply.
-- **Top blocker: `capacity`** — confidence: medium. Evidence: `after_hours_only: true` and a single operator ("Users: a single operator (the project owner)"). One person working after hours is the limit on throughput, so slices are kept small and `S-01` / `S-02` are explicitly parallel.
+- **Top blocker: `capacity`** — confidence: medium. Evidence: `after_hours_only: true` and a single operator ("Users: a single operator (the project owner)"). One person working after hours is the limit on throughput, so slices are kept small. `S-01` and `S-02` have no dependency on each other, but they run one after the other: `S-02` is queued after `S-01` finishes (operator decision, 2026-12-07; this also avoids two Alembic heads).
   - Alternative `none` — reasonable because "there is no time pressure" and `hard_deadline: null`. You'd pick this when after-hours work is not seen as a limit, and sequencing would then follow dependencies alone.
   - Alternative `skills` — reasonable because `tech-stack.md` records `has_ai: false`: LLM-driven extraction has not been shipped in this codebase before. You'd pick this when the coding-agent integration is expected to be the hard part.
 - **Investment areas:** invest deeply in **data** (write-side correctness: provenance validation, reconcile with delete-if-missing, the limitation-data-only write boundary; signals: PRD guardrails and FR-007/FR-008) and in the **backend LLM boundary** (one swappable classifier interface with strict parsing; signal: "The MVP must not block this swap" under FR-011). Go simple on infra (signal: "API deployment unaffected") and frontend (out of scope).
@@ -81,7 +81,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 - **Change ID:** refresh-run-guard
 - **PRD refs:** US-01, FR-001, FR-002, FR-003
 - **Prerequisites:** —
-- **Parallel with:** S-02
+- **Parallel with:** — (S-02 is queued after S-01 finishes; operator decision, 2026-12-07)
 - **Blockers:** —
 - **Unknowns:**
   - Where unattended runs eventually execute (operator machine vs a scheduled runner "or similar"). The MVP runs locally with the coding-agent option. — Owner: user. Block: no.
@@ -94,7 +94,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 - **Change ID:** refresh-source-list
 - **PRD refs:** FR-004
 - **Prerequisites:** —
-- **Parallel with:** S-01
+- **Parallel with:** — (queued after S-01 finishes; operator decision, 2026-12-07. Its Alembic revision builds on S-01's `20261207_01`)
 - **Blockers:** —
 - **Unknowns:**
   - How the operator edits the list without an admin UI or endpoint (both are non-goals): a workflow command, or seeding only for the PoC. — Owner: user. Block: no.
@@ -160,7 +160,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 | Roadmap ID | Change ID | Suggested issue title | Ready for `/10a-plan` | Notes |
 |---|---|---|---|---|
 | S-01 | refresh-run-guard | Refresh workflow: independent app, run records, interval guard | yes | Run `/10a-plan refresh-run-guard` |
-| S-02 | refresh-source-list | Refresh workflow: source list in the database, seeded | yes | Run `/10a-plan refresh-source-list`; parallel with S-01 |
+| S-02 | refresh-source-list | Refresh workflow: source list in the database, seeded | yes | Run `/10a-plan refresh-source-list` after S-01 is finished (queued, operator decision 2026-12-07) |
 | S-03 | classify-one-source | Refresh workflow: fetch + classify one source via coding-agent option | no | After S-01 and S-02 |
 | S-04 | apply-one-source-refresh | Refresh workflow: reconcile and apply one source, full run summary | no | North star; after S-03 |
 | S-05 | refresh-all-poc-sources | Refresh workflow: all 10 POC sources | no | Nice-to-have; after S-04 |
@@ -171,6 +171,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 1. **Source list vs existing source records.** — **Resolved 2026-12-06:** existing source records are treated like all other, normal records. Their source URLs are added to the crawl list. `seed.py` is deprecated and not supported from now on. Owner: user. Block: no.
 2. **Cost of the current workaround.** — **Resolved 2026-12-06:** no real cost yet. Owner: user. Block: no.
 3. **Unattended runner.** Where the workflow runs once it no longer depends on the operator's interactive session (scheduled CI job "or similar" vs operator machine). This affects how the hosted-provider key and database credential reach it. — Owner: user. Block: no (affects S-05, S-06; not the one-source path).
+4. **Failure backoff for unattended runs.** In S-01, `failed` runs never count toward the run guard, so the operator can re-run right after a fix. Once a scheduler exists (Q3), a source that always fails would be retried at every trigger, and each retry may spend LLM calls. Decide the backoff rule, e.g. N consecutive `failed` runs (from `refresh_runs.status` / `error_type`) count as blocking for a cooldown period. Deliberately deferred from S-01 (decided 2026-12-07) because the right N and cooldown depend on the runner's cadence. It needs no schema change, only `evaluate_guard` and its query. — Owner: user. Block: no (decide together with Q3, before the first unattended run; affects S-05, S-06).
 
 ## Parked
 

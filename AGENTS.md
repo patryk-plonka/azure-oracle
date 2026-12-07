@@ -81,3 +81,8 @@ uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ## Commits
 
 Use Conventional Commits, as the history does: `type(scope): subject` with types `feat`, `fix`, `chore`, `docs`, `test` (e.g. `docs(skill): record implementation review and triage`). Keep subjects concise and imperative. Before opening a pull request, run the CI checks above.
+### Branches and `main`
+
+- Never commit directly to `main` or push to it. Work on a branch (`git checkout -b <type>/<topic>`) and merge through a pull request.
+- Why: `main` has no GitHub branch protection, so nothing enforces this rule except this instruction. The PR-only gates (the `alembic check` schema-drift step in `pr-quality.yml` and the advisory AI review) run only on pull requests. A direct push to `main` also starts a production deploy (`deploy-production.yml`) without them.
+- If you find yourself on `main` with changes, create a branch before committing. Do not use `git push origin main`, force pushes, or `--no-verify` to get around this.

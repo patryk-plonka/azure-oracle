@@ -349,11 +349,11 @@ The new revision is additive (one new table). Downgrade drops it. Existing table
 
 #### Automated
 
-- [x] 3.1 Ruff and mypy pass
-- [x] 3.2 CLI unit tests pass, including no secret echo
-- [x] 3.3 CLI database test shows completed then skipped
-- [x] 3.4 python -m refresh --help lists both flags
-- [x] 3.5 Full AGENTS.md CI command set passes
+- [x] 3.1 Ruff and mypy pass — 8ba2775
+- [x] 3.2 CLI unit tests pass, including no secret echo — 8ba2775
+- [x] 3.3 CLI database test shows completed then skipped — 8ba2775
+- [x] 3.4 python -m refresh --help lists both flags — 8ba2775
+- [x] 3.5 Full AGENTS.md CI command set passes — 8ba2775
 
 #### Manual
 

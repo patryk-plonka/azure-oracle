@@ -16,6 +16,37 @@ uv run alembic upgrade head
 > Limitation data will be maintained by the refresh workflow described in
 > `context/foundation/prd.md` (PRD v2).
 
+## Refresh Workflow
+
+The limitation-data refresh workflow (PRD v2) is an independent, operator-run
+application in the `refresh/` package. It never imports the API and writes only
+limitation data plus its own `refresh_runs` table. Apply migrations first
+(`uv run alembic upgrade head`), then, with `DATABASE_URL` set:
+
+```powershell
+uv run python -m refresh --llm-backend claude-code
+uv run python -m refresh --min-interval-hours 0   # bypass the run guard
+```
+
+- `--llm-backend {claude-code}`: LLM backend for extraction and classification
+  (default `claude-code`; hosted providers come later).
+- `--min-interval-hours <hours>`: minimum time between runs. Precedence:
+  this flag, then `REFRESH_MIN_INTERVAL_HOURS`, then `24`. `0` disables the guard;
+  values must be finite, non-negative and at most 8760.
+- Every start is recorded in `refresh_runs`. Only `running` and `succeeded` runs
+  count for the guard; a start inside the interval is recorded as `skipped` and prints
+  `Skipped: last run started at <ISO UTC>; next run allowed at <ISO UTC>.`
+- A `running` run older than 6h is treated as abandoned (process killed) and marked
+  `failed` (`AbandonedRun`) at the next start; failed runs never block a re-run.
+- Exit codes: `0` completed or skipped, `1` run failed or database unavailable,
+  `2` usage or configuration error. Errors show only an exception class name, never
+  the database URL or an error message.
+
+> **S-01 note:** the run body is still empty (fetch, classify and apply arrive in
+> later slices), yet such a run still counts as `succeeded`. Use
+> `--min-interval-hours 0` for local or test runs, or a smoke run will block the first
+> real run for 24h.
+
 ## Tests
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL database distinct from the

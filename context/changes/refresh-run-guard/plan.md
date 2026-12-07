@@ -339,21 +339,21 @@ The new revision is additive (one new table). Downgrade drops it. Existing table
 
 #### Automated
 
-- [x] 2.1 Ruff and mypy pass
-- [x] 2.2 Guard and settings unit tests pass without a database
-- [x] 2.3 run_refresh lifecycle database tests pass
-- [x] 2.4 Runtime write-boundary SQL capture test passes
-- [x] 2.5 Full suite passes with coverage at least 88%
+- [x] 2.1 Ruff and mypy pass — 1df2053
+- [x] 2.2 Guard and settings unit tests pass without a database — 1df2053
+- [x] 2.3 run_refresh lifecycle database tests pass — 1df2053
+- [x] 2.4 Runtime write-boundary SQL capture test passes — 1df2053
+- [x] 2.5 Full suite passes with coverage at least 88% — 1df2053
 
 ### Phase 3: Operator CLI and documentation
 
 #### Automated
 
-- [ ] 3.1 Ruff and mypy pass
-- [ ] 3.2 CLI unit tests pass, including no secret echo
-- [ ] 3.3 CLI database test shows completed then skipped
-- [ ] 3.4 python -m refresh --help lists both flags
-- [ ] 3.5 Full AGENTS.md CI command set passes
+- [x] 3.1 Ruff and mypy pass
+- [x] 3.2 CLI unit tests pass, including no secret echo
+- [x] 3.3 CLI database test shows completed then skipped
+- [x] 3.4 python -m refresh --help lists both flags
+- [x] 3.5 Full AGENTS.md CI command set passes
 
 #### Manual
 

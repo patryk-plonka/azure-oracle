@@ -327,23 +327,23 @@ The new revision is additive (one new table). Downgrade drops it. Existing table
 
 #### Automated
 
-- [x] 1.1 Ruff check and format check pass
-- [x] 1.2 mypy passes with the strict refresh override
-- [x] 1.3 Static import-boundary test passes without TEST_DATABASE_URL
-- [x] 1.4 refresh_runs migration round-trip test passes
-- [x] 1.6 refresh_runs drift test (compare_metadata filtered to refresh_runs) and env.py metadata assertion pass
-- [x] 1.7 Full alembic check passes after declaring uq_licenses_active_user on License
-- [x] 1.8 CI tests job runs alembic upgrade head and alembic check
+- [x] 1.1 Ruff check and format check pass — 71d66f5
+- [x] 1.2 mypy passes with the strict refresh override — 71d66f5
+- [x] 1.3 Static import-boundary test passes without TEST_DATABASE_URL — 71d66f5
+- [x] 1.4 refresh_runs migration round-trip test passes — 71d66f5
+- [x] 1.6 refresh_runs drift test (compare_metadata filtered to refresh_runs) and env.py metadata assertion pass — 71d66f5
+- [x] 1.7 Full alembic check passes after declaring uq_licenses_active_user on License — 71d66f5
+- [x] 1.8 CI tests job runs alembic upgrade head and alembic check — 71d66f5
 
 ### Phase 2: Run guard and run lifecycle
 
 #### Automated
 
-- [ ] 2.1 Ruff and mypy pass
-- [ ] 2.2 Guard and settings unit tests pass without a database
-- [ ] 2.3 run_refresh lifecycle database tests pass
-- [ ] 2.4 Runtime write-boundary SQL capture test passes
-- [ ] 2.5 Full suite passes with coverage at least 88%
+- [x] 2.1 Ruff and mypy pass
+- [x] 2.2 Guard and settings unit tests pass without a database
+- [x] 2.3 run_refresh lifecycle database tests pass
+- [x] 2.4 Runtime write-boundary SQL capture test passes
+- [x] 2.5 Full suite passes with coverage at least 88%
 
 ### Phase 3: Operator CLI and documentation
 

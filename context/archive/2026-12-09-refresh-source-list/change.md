@@ -1,10 +1,10 @@
 ---
 change_id: refresh-source-list
 title: operator can maintain the source list in the database, seeded from the POC report and the existing records' source URLs
-status: impl_reviewed
+status: archived
 created: 2026-12-09
 updated: 2026-12-09
-archived_at: null
+archived_at: 2026-12-09T13:29:56Z
 ---
 
 ## Notes

@@ -28,7 +28,7 @@ AzLimits already serves source-backed Azure limitation records to AI agents (MCP
 | ID | Change ID | Outcome (user can …) | Prerequisites | PRD refs | Status |
 |---|---|---|---|---|---|
 | S-01 | refresh-run-guard | operator can start the refresh workflow as an independent application; every run is recorded, and a run inside the configured interval is skipped with a message | — | US-01, FR-001, FR-002, FR-003 | done |
-| S-02 | refresh-source-list | operator can maintain the source list in the database, seeded from the POC report and the existing records' source URLs | — | FR-004 | ready |
+| S-02 | refresh-source-list | operator can maintain the source list in the database, seeded from the POC report and the existing records' source URLs | — | FR-004 | done |
 | S-03 | classify-one-source | operator can run the workflow with the coding-agent option against one source and see its extracted, classified, and rejected findings | S-01, S-02 | US-01, FR-001, FR-005, FR-006, FR-007, FR-009 | proposed |
 | S-04 | apply-one-source-refresh | operator can refresh one source end-to-end: validated findings are applied, the run is recorded, and the full run summary is shown | S-03 | US-01, FR-008, FR-009, FR-012 | proposed |
 | S-05 | refresh-all-poc-sources | operator can refresh all 10 POC-report sources in one workflow run | S-04 | FR-010 | proposed |
@@ -99,7 +99,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 - **Unknowns:**
   - How the operator edits the list without an admin UI or endpoint (both are non-goals): a workflow command, or seeding only for the PoC. — Owner: user. Block: no.
 - **Risk:** Independent of run control, so it can land alongside `S-01`. The seed must keep the existing source records intact because the API still reads them.
-- **Status:** ready
+- **Status:** done
 
 ### S-03: Operator classifies one source with the coding-agent option
 
@@ -207,3 +207,4 @@ IDs below refer to `context/foundation/archive/2026-12-06-roadmap.md`, not to th
 ### This roadmap (PRD v2)
 
 - **S-01: operator can start the refresh workflow as an independent application (separate from the API, with a switch for the LLM backend); every run is recorded in the database, and a run started before the configured interval (default 24h) is skipped with a message stating the last run and the next allowed time.** — Archived 2026-12-09 → `context/archive/2026-12-07-refresh-run-guard/`. Lesson: —.
+- **S-02: operator can maintain the suggested sources as a list in the database, seeded from the 10 sources in the POC report §6 and from the source URLs of existing records.** — Archived 2026-12-09 → `context/archive/2026-12-09-refresh-source-list/`. Lesson: —.

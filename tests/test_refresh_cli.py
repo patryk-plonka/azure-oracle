@@ -9,14 +9,16 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from database import DatabaseConfigurationError
 from refresh import cli
+from refresh.models import RefreshSource
 from refresh.run_guard import GuardDecision
 from refresh.settings import RunSettings
+from refresh.sources import SeedResult
 from refresh.summary import RejectedFinding, RunSummary, render_summary
 from refresh.workflow import RunOutcome
 
@@ -210,3 +212,175 @@ def test_cli_against_database_completes_then_skips(
 
     assert cli.main(["--llm-backend", "claude-code"], env={}) == 0
     assert capsys.readouterr().out.startswith("Skipped: last run started at ")
+
+
+# ------- sources subcommands -------
+
+SOURCE_URL = "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans"
+
+
+def _offline_session() -> Callable[[], Session]:
+    # An unbound Session: usable as a context manager, fails on any SQL.
+    return Session
+
+
+def _sources(*argv: str, env: dict[str, str] | None = None) -> int:
+    return cli.main(
+        ["sources", *argv],
+        env={} if env is None else env,
+        session_factory_builder=_offline_session,
+    )
+
+
+def test_sources_seed_prints_counts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        cli, "seed_sources", lambda session: SeedResult(added=15, already_listed=0, skipped=())
+    )
+
+    assert _sources("seed") == 0
+
+    assert capsys.readouterr().out == (
+        "Seeded source list: added 15, already listed 0, skipped 0.\n"
+    )
+
+
+def test_sources_seed_lists_skip_reasons(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    skipped = ("URL must use https: http://x.example",)
+    monkeypatch.setattr(
+        cli, "seed_sources", lambda session: SeedResult(added=1, already_listed=2, skipped=skipped)
+    )
+
+    assert _sources("seed") == 0
+
+    out = capsys.readouterr().out
+    assert "added 1, already listed 2, skipped 1." in out
+    assert "  skipped: URL must use https: http://x.example\n" in out
+
+
+def test_sources_list_prints_entries_and_total(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = RefreshSource(
+        url=SOURCE_URL, title="App Service plans", source_type="learn_docs", origin="operator"
+    )
+    monkeypatch.setattr(cli, "list_sources", lambda session: [entry])
+
+    assert _sources("list") == 0
+
+    assert capsys.readouterr().out == (
+        f"learn_docs\toperator\t{SOURCE_URL}\tApp Service plans\n1 source(s).\n"
+    )
+
+
+@pytest.mark.parametrize(("added", "message"), [(True, "Added"), (False, "Already listed:")])
+def test_sources_add_reports_normalized_url(
+    added: bool, message: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    def fake_add(session: Session, url: str, title: str, source_type: str) -> bool:
+        calls.append((url, title, source_type))
+        return added
+
+    monkeypatch.setattr(cli, "add_source", fake_add)
+
+    assert (
+        _sources("add", f"{SOURCE_URL}#limits", "--title", "Plans", "--source-type", "learn_docs")
+        == 0
+    )
+
+    assert capsys.readouterr().out == f"{message} {SOURCE_URL}.\n"
+    assert calls == [(SOURCE_URL, "Plans", "learn_docs")]
+
+
+def test_sources_remove_known_and_unknown(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "remove_source", lambda session, url: url == SOURCE_URL)
+
+    assert _sources("remove", SOURCE_URL) == 0
+    assert capsys.readouterr().out == f"Removed {SOURCE_URL}.\n"
+
+    assert _sources("remove", "https://unknown.example/page") == 1
+    assert "Not in the source list: https://unknown.example/page." in capsys.readouterr().out
+
+
+def test_sources_invalid_input_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _sources("add", "ftp://x", "--title", "t", "--source-type", "learn_docs") == 2
+    assert capsys.readouterr().err.startswith("Invalid source: ")
+
+    assert _sources("add", SOURCE_URL, "--title", "t", "--source-type", "blog_post") == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+    assert _sources("remove", "not a url") == 2
+    assert capsys.readouterr().err.startswith("Invalid source: ")
+
+    assert _sources() == 2  # a sources action is required
+
+
+def test_sources_list_ignores_invalid_interval_env(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "list_sources", lambda session: [])
+
+    assert _sources("list", env={"REFRESH_MIN_INTERVAL_HOURS": "soon"}) == 0
+    assert capsys.readouterr().out == "0 source(s).\n"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["list"],
+        ["seed"],
+        ["add", SOURCE_URL, "--title", "t", "--source-type", "learn_docs"],
+        ["remove", SOURCE_URL],
+    ],
+)
+def test_sources_database_errors_never_echo_url_or_password(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_builder() -> Callable[[], Session]:
+        raise OperationalError("SELECT 1", {}, Exception(f"could not connect to {SECRET_URL}"))
+
+    assert cli.main(["sources", *argv], env={}, session_factory_builder=failing_builder) == 1
+
+    captured = capsys.readouterr()
+    assert "Database unavailable (OperationalError)." in captured.err
+    assert "s3cret" not in captured.out + captured.err
+
+
+def test_python_m_refresh_sources_help_lists_actions() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "refresh", "sources", "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0
+    for action in ("list", "seed", "add", "remove"):
+        assert action in result.stdout
+
+
+def test_cli_sources_against_database_never_records_a_run(
+    clean_test_database: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["sources", "seed"], env={}) == 0
+    assert "added 15, already listed 0, skipped 0." in capsys.readouterr().out
+
+    assert cli.main(["sources", "list"], env={}) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "15 source(s)."
+    assert len(lines) == 16
+    assert all("\tpoc_report\thttps://" in line for line in lines[:-1])
+
+    assert cli.main(["sources", "seed"], env={}) == 0
+    assert "added 0, already listed 15" in capsys.readouterr().out
+
+    with clean_test_database.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM refresh_runs")).scalar_one() == 0

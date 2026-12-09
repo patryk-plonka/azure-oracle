@@ -20,7 +20,7 @@ uv run alembic upgrade head
 
 The limitation-data refresh workflow (PRD v2) is an independent, operator-run
 application in the `refresh/` package. It never imports the API and writes only
-limitation data plus its own `refresh_runs` table. Apply migrations first
+limitation data plus its own `refresh_runs` and `refresh_sources` tables. Apply migrations first
 (`uv run alembic upgrade head`), then, with `DATABASE_URL` set:
 
 ```powershell
@@ -46,6 +46,35 @@ uv run python -m refresh --min-interval-hours 0   # bypass the run guard
 > later slices), yet such a run still counts as `succeeded`. Use
 > `--min-interval-hours 0` for local or test runs, or a smoke run will block the first
 > real run for 24h.
+
+### Source list
+
+`refresh_sources` is the crawl list: the pages the workflow will fetch (a later
+slice reads it during a run). Each entry has a URL, title, source type
+(`learn_docs`, `learn_troubleshoot`, `github_docs_repo`, `github_repo_issue`) and an
+origin. Maintain it with `sources` subcommands; they never start a run, never write
+`refresh_runs`, and ignore `REFRESH_MIN_INTERVAL_HOURS`.
+
+```powershell
+uv run python -m refresh sources seed
+uv run python -m refresh sources list
+uv run python -m refresh sources add "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans" --title "App Service plans" --source-type learn_docs
+uv run python -m refresh sources remove "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans"
+```
+
+- `seed` adds the 15 POC report sources (origin `poc_report`; §6 items 1–9 plus the
+  six GitHub issues item 10 names), then every URL in `sources` that is not listed yet
+  (origin `existing_record`). It is idempotent and never changes or deletes an
+  existing entry, so operator edits survive a re-seed. It only reads `sources`.
+  `sources` rows with a non-https URL, an unknown type or a blank title are skipped
+  and reported.
+- `add` creates an entry with origin `operator`. URLs must be `https` with a host;
+  surrounding whitespace and a `#fragment` are dropped, nothing else is rewritten.
+  An already-listed URL prints `Already listed: <url>.` and changes nothing.
+- `remove` deletes the entry only. Its existing limitation records stay in place;
+  whether they go is decided by the refresh reconcile step, not by this command.
+- Exit codes: `0` success, `1` URL not in the list (`remove`) or database
+  unavailable, `2` invalid input (`Invalid source: …`) or usage error.
 
 ## Tests
 

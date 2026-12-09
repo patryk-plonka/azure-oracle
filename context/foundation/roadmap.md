@@ -3,7 +3,7 @@ project: "AzLimits"
 version: 2
 status: draft
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-09
 prd_version: 2
 main_goal: low-complexity
 top_blocker: capacity
@@ -27,7 +27,7 @@ AzLimits already serves source-backed Azure limitation records to AI agents (MCP
 
 | ID | Change ID | Outcome (user can …) | Prerequisites | PRD refs | Status |
 |---|---|---|---|---|---|
-| S-01 | refresh-run-guard | operator can start the refresh workflow as an independent application; every run is recorded, and a run inside the configured interval is skipped with a message | — | US-01, FR-001, FR-002, FR-003 | ready |
+| S-01 | refresh-run-guard | operator can start the refresh workflow as an independent application; every run is recorded, and a run inside the configured interval is skipped with a message | — | US-01, FR-001, FR-002, FR-003 | done |
 | S-02 | refresh-source-list | operator can maintain the source list in the database, seeded from the POC report and the existing records' source URLs | — | FR-004 | ready |
 | S-03 | classify-one-source | operator can run the workflow with the coding-agent option against one source and see its extracted, classified, and rejected findings | S-01, S-02 | US-01, FR-001, FR-005, FR-006, FR-007, FR-009 | proposed |
 | S-04 | apply-one-source-refresh | operator can refresh one source end-to-end: validated findings are applied, the run is recorded, and the full run summary is shown | S-03 | US-01, FR-008, FR-009, FR-012 | proposed |
@@ -86,7 +86,7 @@ No foundations. Every layer this change needs is either already present (see Bas
 - **Unknowns:**
   - Where unattended runs eventually execute (operator machine vs a scheduled runner "or similar"). The MVP runs locally with the coding-agent option. — Owner: user. Block: no.
 - **Risk:** First code in the new package, so it sets the module boundary (no API imports) and the write-boundary test that every later slice relies on. Getting it wrong spreads to every later slice.
-- **Status:** ready
+- **Status:** done
 
 ### S-02: Operator maintains the source list
 
@@ -206,4 +206,4 @@ IDs below refer to `context/foundation/archive/2026-12-06-roadmap.md`, not to th
 
 ### This roadmap (PRD v2)
 
-(Empty. `/10a-archive` appends entries here.)
+- **S-01: operator can start the refresh workflow as an independent application (separate from the API, with a switch for the LLM backend); every run is recorded in the database, and a run started before the configured interval (default 24h) is skipped with a message stating the last run and the next allowed time.** — Archived 2026-12-09 → `context/archive/2026-12-07-refresh-run-guard/`. Lesson: —.

@@ -88,7 +88,7 @@ def test_boundary_checker_allows_whitelisted_imports(tmp_path: Path) -> None:
 
 
 def test_refresh_metadata_owns_only_refresh_tables() -> None:
-    assert set(RefreshBase.metadata.tables.keys()) == {"refresh_runs"}
+    assert set(RefreshBase.metadata.tables.keys()) == {"refresh_runs", "refresh_sources"}
 
 
 def test_stdlib_is_not_treated_as_first_party() -> None:

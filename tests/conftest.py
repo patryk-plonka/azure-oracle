@@ -51,7 +51,7 @@ def clean_test_database(test_engine: Engine) -> Engine:
         connection.execute(
             text(
                 "TRUNCATE oauth_states, auth_grants, lifecycle_events, tokens, licenses, users, "
-                "limitations, sources, refresh_runs"
+                "limitations, sources, refresh_runs, refresh_sources"
             )
         )
     return test_engine

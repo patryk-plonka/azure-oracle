@@ -319,29 +319,29 @@ Revision `20261209_01` is additive (one new table). Downgrade drops it. No exist
 
 #### Automated
 
-- [x] 1.1 `uv run ruff check .` and `uv run ruff format --check .` pass
-- [x] 1.2 `uv run mypy .` passes (strict override applies to `refresh.*`)
-- [x] 1.3 `uv run pytest tests/test_refresh_boundary.py -v` passes without `TEST_DATABASE_URL`, and asserts the refresh metadata is exactly `{"refresh_runs", "refresh_sources"}`
-- [x] 1.4 `uv run pytest tests/test_refresh_sources_migration.py tests/test_refresh_runs_migration.py -v` passes against `TEST_DATABASE_URL` (round trip to `20261207_01` and back; full-metadata drift test reports no diff)
-- [x] 1.5 `DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head && DATABASE_URL="$TEST_DATABASE_URL" uv run alembic check` reports no pending changes (disposable DB only)
-- [x] 1.6 `uv run alembic heads` lists exactly one head, `20261209_01`
+- [x] 1.1 `uv run ruff check .` and `uv run ruff format --check .` pass — 8e6ef84
+- [x] 1.2 `uv run mypy .` passes (strict override applies to `refresh.*`) — 8e6ef84
+- [x] 1.3 `uv run pytest tests/test_refresh_boundary.py -v` passes without `TEST_DATABASE_URL`, and asserts the refresh metadata is exactly `{"refresh_runs", "refresh_sources"}` — 8e6ef84
+- [x] 1.4 `uv run pytest tests/test_refresh_sources_migration.py tests/test_refresh_runs_migration.py -v` passes against `TEST_DATABASE_URL` (round trip to `20261207_01` and back; full-metadata drift test reports no diff) — 8e6ef84
+- [x] 1.5 `DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head && DATABASE_URL="$TEST_DATABASE_URL" uv run alembic check` reports no pending changes (disposable DB only) — 8e6ef84
+- [x] 1.6 `uv run alembic heads` lists exactly one head, `20261209_01` — 8e6ef84
 
 ### Phase 2: Source-list operations
 
 #### Automated
 
-- [ ] 2.1 `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .` pass
-- [ ] 2.2 `uv run pytest tests/test_refresh_boundary.py -v` passes (`refresh/sources.py` imports only `Source` from `models`)
-- [ ] 2.3 Validation unit tests in `tests/test_refresh_sources.py` pass without `TEST_DATABASE_URL`
-- [ ] 2.4 DB test: on an empty database, `seed_sources` adds 15 entries, all with origin `poc_report`; a second call returns `added == 0, already_listed == 15`
-- [ ] 2.5 DB test: with `sources` holding the 15 POC URLs plus one extra URL, `seed_sources` adds 16. The extra one has origin `existing_record` with its title and type copied, and the `sources`/`limitations` row counts and values are unchanged
-- [ ] 2.6 DB test: a `Source` row with a non-https URL or an unknown `source_type` is skipped and listed in `SeedResult.skipped`, not inserted
-- [ ] 2.7 DB test: an operator-renamed entry (title changed via `add_source`/direct update) keeps its title after `seed_sources`
-- [ ] 2.8 DB test: `add_source` inserts with origin `operator`, returns `False` for a duplicate (including the same URL with a `#fragment` or surrounding whitespace), and raises `SourceListError` for an invalid URL or source type
-- [ ] 2.9 DB test: `remove_source` deletes the entry and returns `False` for an unknown URL; seeded `sources`/`limitations` rows remain
-- [ ] 2.10 Runtime write-boundary DB test: across seed, add, list, and remove, captured SQL writes only `refresh_sources` and never mentions any of `users, licenses, tokens, lifecycle_events, auth_grants, oauth_states`. `sources` appears only in `SELECT` statements
-- [ ] 2.11 `uv run pytest tests/test_refresh_workflow.py -v` still passes after moving the shared SQL-capture helper
-- [ ] 2.12 DB test: with `sources` holding the 15 POC URLs plus one extra URL and `refresh_sources` empty, `seed_sources` returns `added == 16, already_listed == 0, skipped == ()` (POC/`sources` overlap counted once); a second call returns `added == 0, already_listed == 16`
+- [x] 2.1 `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .` pass
+- [x] 2.2 `uv run pytest tests/test_refresh_boundary.py -v` passes (`refresh/sources.py` imports only `Source` from `models`)
+- [x] 2.3 Validation unit tests in `tests/test_refresh_sources.py` pass without `TEST_DATABASE_URL`
+- [x] 2.4 DB test: on an empty database, `seed_sources` adds 15 entries, all with origin `poc_report`; a second call returns `added == 0, already_listed == 15`
+- [x] 2.5 DB test: with `sources` holding the 15 POC URLs plus one extra URL, `seed_sources` adds 16. The extra one has origin `existing_record` with its title and type copied, and the `sources`/`limitations` row counts and values are unchanged
+- [x] 2.6 DB test: a `Source` row with a non-https URL or an unknown `source_type` is skipped and listed in `SeedResult.skipped`, not inserted
+- [x] 2.7 DB test: an operator-renamed entry (title changed via `add_source`/direct update) keeps its title after `seed_sources`
+- [x] 2.8 DB test: `add_source` inserts with origin `operator`, returns `False` for a duplicate (including the same URL with a `#fragment` or surrounding whitespace), and raises `SourceListError` for an invalid URL or source type
+- [x] 2.9 DB test: `remove_source` deletes the entry and returns `False` for an unknown URL; seeded `sources`/`limitations` rows remain
+- [x] 2.10 Runtime write-boundary DB test: across seed, add, list, and remove, captured SQL writes only `refresh_sources` and never mentions any of `users, licenses, tokens, lifecycle_events, auth_grants, oauth_states`. `sources` appears only in `SELECT` statements
+- [x] 2.11 `uv run pytest tests/test_refresh_workflow.py -v` still passes after moving the shared SQL-capture helper
+- [x] 2.12 DB test: with `sources` holding the 15 POC URLs plus one extra URL and `refresh_sources` empty, `seed_sources` returns `added == 16, already_listed == 0, skipped == ()` (POC/`sources` overlap counted once); a second call returns `added == 0, already_listed == 16`
 
 ### Phase 3: Operator CLI and documentation
 

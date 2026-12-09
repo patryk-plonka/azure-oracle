@@ -1,6 +1,8 @@
 import os
-from collections.abc import Generator
+import re
+from collections.abc import Generator, Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -18,7 +20,7 @@ if _test_db_url:
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from auth import hash_token
@@ -55,6 +57,38 @@ def clean_test_database(test_engine: Engine) -> Engine:
             )
         )
     return test_engine
+
+
+# ------- Refresh workflow runtime write boundary -------
+
+# Tables the refresh workflow must never read or write (AGENTS.md, "Write boundary").
+REFRESH_FORBIDDEN_TABLES = (
+    "users",
+    "licenses",
+    "tokens",
+    "lifecycle_events",
+    "auth_grants",
+    "oauth_states",
+)
+
+WRITE_TARGET = re.compile(
+    r"^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?(\w+)", re.IGNORECASE | re.MULTILINE
+)
+
+
+@pytest.fixture
+def captured_sql(clean_test_database: Engine) -> Iterator[list[str]]:
+    """Every SQL statement executed on the test engine while the test runs."""
+    statements: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    event.listen(clean_test_database, "before_cursor_execute", capture)
+    try:
+        yield statements
+    finally:
+        event.remove(clean_test_database, "before_cursor_execute", capture)
 
 
 # ------- Auth test fixtures -------

@@ -2,13 +2,13 @@
 
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine, event, select
+from sqlalchemy import Engine, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,18 +17,11 @@ from refresh.runs import ABANDONED_RUN_ERROR, finish_run
 from refresh.settings import LlmBackend, RunSettings
 from refresh.summary import RunSummary
 from refresh.workflow import RunOutcome, run_refresh
+from tests.conftest import REFRESH_FORBIDDEN_TABLES, WRITE_TARGET
 
 T0 = datetime(2026, 12, 7, 8, 0, tzinfo=UTC)
 DAY = timedelta(hours=24)
 SETTINGS = RunSettings(llm_backend=LlmBackend.CLAUDE_CODE, min_interval=DAY)
-FORBIDDEN_TABLES = (
-    "users",
-    "licenses",
-    "tokens",
-    "lifecycle_events",
-    "auth_grants",
-    "oauth_states",
-)
 
 
 @pytest.fixture
@@ -252,25 +245,6 @@ def test_zero_interval_always_runs(session_factory: Callable[[], Session]) -> No
     assert all(r.min_interval_seconds == 0 for r in _rows(session_factory))
 
 
-@pytest.fixture
-def captured_sql(clean_test_database: Engine) -> Iterator[list[str]]:
-    statements: list[str] = []
-
-    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
-        statements.append(statement)
-
-    event.listen(clean_test_database, "before_cursor_execute", capture)
-    try:
-        yield statements
-    finally:
-        event.remove(clean_test_database, "before_cursor_execute", capture)
-
-
-WRITE_TARGET = re.compile(
-    r"^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?(\w+)", re.IGNORECASE | re.MULTILINE
-)
-
-
 def test_runtime_write_boundary_touches_only_refresh_runs(
     session_factory: Callable[[], Session], captured_sql: list[str]
 ) -> None:
@@ -280,7 +254,7 @@ def test_runtime_write_boundary_touches_only_refresh_runs(
     assert captured_sql, "no SQL captured"
     for statement in captured_sql:
         lowered = statement.lower()
-        for table in FORBIDDEN_TABLES:
+        for table in REFRESH_FORBIDDEN_TABLES:
             assert not re.search(rf"\b{table}\b", lowered), (table, statement)
     written = {match.lower() for s in captured_sql for match in WRITE_TARGET.findall(s)}
     assert written == {"refresh_runs"}

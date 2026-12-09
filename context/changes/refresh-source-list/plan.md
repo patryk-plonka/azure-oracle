@@ -347,15 +347,15 @@ Revision `20261209_01` is additive (one new table). Downgrade drops it. No exist
 
 #### Automated
 
-- [x] 3.1 `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .` pass
-- [x] 3.2 All pre-existing tests in `tests/test_refresh_cli.py` pass unmodified
-- [x] 3.3 CLI unit test (no DB, monkeypatched operations): `sources seed` prints `Seeded source list: added 15, already listed 0, skipped 0.` and exits 0
-- [x] 3.4 CLI unit test: `sources remove <unknown>` exits 1 with `Not in the source list:`; `sources add ftp://x --title t --source-type learn_docs` exits 2 with `Invalid source:`; `sources add` with an unknown `--source-type` exits 2 (argparse choice)
-- [x] 3.5 CLI unit test: `sources list` with `REFRESH_MIN_INTERVAL_HOURS=soon` in `env` exits 0 (source commands skip interval resolution)
-- [x] 3.6 CLI unit test: a session-factory builder that raises `OperationalError` containing `postgresql://user:s3cret@host/db` makes every source subcommand exit 1 with `Database unavailable (OperationalError).`, and `s3cret` appears in neither stdout nor stderr
-- [x] 3.7 CLI DB test (`clean_test_database`): `sources seed`, then `sources list`, prints 15 entries; `sources seed` again prints `added 0, already listed 15`; afterwards `SELECT count(*) FROM refresh_runs` is 0
-- [x] 3.8 `uv run python -m refresh sources --help` exits 0 and lists `list`, `seed`, `add`, `remove`; `uv run python -m refresh --help` still lists `--llm-backend` and `--min-interval-hours`
-- [x] 3.9 Full CI command set from AGENTS.md passes (ruff, format, mypy, pytest with branch coverage ≥ 88, `alembic check`, `pip-audit`; no new dependencies expected)
+- [x] 3.1 `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .` pass — 7cc7330
+- [x] 3.2 All pre-existing tests in `tests/test_refresh_cli.py` pass unmodified — 7cc7330
+- [x] 3.3 CLI unit test (no DB, monkeypatched operations): `sources seed` prints `Seeded source list: added 15, already listed 0, skipped 0.` and exits 0 — 7cc7330
+- [x] 3.4 CLI unit test: `sources remove <unknown>` exits 1 with `Not in the source list:`; `sources add ftp://x --title t --source-type learn_docs` exits 2 with `Invalid source:`; `sources add` with an unknown `--source-type` exits 2 (argparse choice) — 7cc7330
+- [x] 3.5 CLI unit test: `sources list` with `REFRESH_MIN_INTERVAL_HOURS=soon` in `env` exits 0 (source commands skip interval resolution) — 7cc7330
+- [x] 3.6 CLI unit test: a session-factory builder that raises `OperationalError` containing `postgresql://user:s3cret@host/db` makes every source subcommand exit 1 with `Database unavailable (OperationalError).`, and `s3cret` appears in neither stdout nor stderr — 7cc7330
+- [x] 3.7 CLI DB test (`clean_test_database`): `sources seed`, then `sources list`, prints 15 entries; `sources seed` again prints `added 0, already listed 15`; afterwards `SELECT count(*) FROM refresh_runs` is 0 — 7cc7330
+- [x] 3.8 `uv run python -m refresh sources --help` exits 0 and lists `list`, `seed`, `add`, `remove`; `uv run python -m refresh --help` still lists `--llm-backend` and `--min-interval-hours` — 7cc7330
+- [x] 3.9 Full CI command set from AGENTS.md passes (ruff, format, mypy, pytest with branch coverage ≥ 88, `alembic check`, `pip-audit`; no new dependencies expected) — 7cc7330
 
 #### Manual
 

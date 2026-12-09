@@ -311,6 +311,12 @@ Revision `20261209_01` is additive (one new table). Downgrade drops it. No exist
 - CLI error pattern: `refresh/cli.py:114-118`
 - Write-boundary test pattern: `tests/test_refresh_workflow.py:256-288`
 
+## Addenda
+
+- 2026-12-09 (impl-review F1): `normalize_url` turns a `ValueError` from `urlsplit` (e.g. `https://[::1`) into `SourceListError("URL is malformed: …")`, so `seed` skips such `sources` rows and `add`/`remove` exit 2 with `Invalid source:`.
+- 2026-12-09 (impl-review F2): `normalize_url` rejects URLs with a username or password (`URL must not contain credentials.`, URL not echoed), so no credential is stored in or printed from the source list.
+- 2026-12-09 (impl-review F3): rebuilding the URL with `urlunsplit` also lowercases the scheme and drops an empty `?`. This narrows "no … case, or query rewriting" under What We're NOT Doing; the README states it.
+
 ## Progress
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles. See `references/progress-format.md`.

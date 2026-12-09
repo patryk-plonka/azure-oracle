@@ -69,7 +69,8 @@ uv run python -m refresh sources remove "https://learn.microsoft.com/en-us/azure
   `sources` rows with a non-https URL, an unknown type or a blank title are skipped
   and reported.
 - `add` creates an entry with origin `operator`. URLs must be `https` with a host;
-  surrounding whitespace and a `#fragment` are dropped, nothing else is rewritten.
+  surrounding whitespace and a `#fragment` are dropped, the scheme is lowercased and an
+  empty `?` is dropped; nothing else is rewritten. URLs with credentials are rejected.
   An already-listed URL prints `Already listed: <url>.` and changes nothing.
 - `remove` deletes the entry only. Its existing limitation records stay in place;
   whether they go is decided by the refresh reconcile step, not by this command.

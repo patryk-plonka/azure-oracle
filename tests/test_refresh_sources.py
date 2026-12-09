@@ -40,11 +40,25 @@ def test_normalize_url_keeps_everything_else_verbatim() -> None:
 
 @pytest.mark.parametrize(
     "raw",
-    ["http://example.com/a", "ftp://example.com/a", "/relative/path", "https:///no-host", "  ", ""],
+    [
+        "http://example.com/a",
+        "ftp://example.com/a",
+        "/relative/path",
+        "https:///no-host",
+        "  ",
+        "",
+        "https://[::1",
+    ],
 )
 def test_normalize_url_rejects_unusable_urls(raw: str) -> None:
     with pytest.raises(SourceListError):
         normalize_url(raw)
+
+
+def test_normalize_url_rejects_credentials_without_echoing_them() -> None:
+    with pytest.raises(SourceListError) as raised:
+        normalize_url("https://user:s3cret@example.com/page")
+    assert "s3cret" not in str(raised.value)
 
 
 def test_validate_source_type() -> None:
@@ -171,11 +185,13 @@ def test_seed_skips_invalid_record_sources(session_factory: Callable[[], Session
     _add_record_source(session_factory, "http://insecure.example/page", "Insecure", "learn_docs")
     _add_record_source(session_factory, "https://ok.example/blog", "A blog", "blog_post")
     _add_record_source(session_factory, "https://ok.example/blank", "   ", "learn_docs")
+    _add_record_source(session_factory, "https://[::1", "Malformed", "learn_docs")
 
     result = _seed(session_factory)
 
     assert (result.added, result.already_listed) == (15, 0)
-    assert len(result.skipped) == 3
+    assert len(result.skipped) == 4
+    assert any("malformed" in reason for reason in result.skipped)
     assert any("http://insecure.example/page" in reason for reason in result.skipped)
     assert any("blog_post" in reason for reason in result.skipped)
     assert any("https://ok.example/blank" in reason for reason in result.skipped)

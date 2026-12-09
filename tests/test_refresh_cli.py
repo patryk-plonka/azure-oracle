@@ -319,6 +319,9 @@ def test_sources_invalid_input_exits_two(capsys: pytest.CaptureFixture[str]) -> 
     assert _sources("remove", "not a url") == 2
     assert capsys.readouterr().err.startswith("Invalid source: ")
 
+    assert _sources("add", "https://[x", "--title", "t", "--source-type", "learn_docs") == 2
+    assert capsys.readouterr().err.startswith("Invalid source: ")
+
     assert _sources() == 2  # a sources action is required
 
 

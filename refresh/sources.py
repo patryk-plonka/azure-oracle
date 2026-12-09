@@ -122,15 +122,25 @@ POC_SOURCES: tuple[SourceSpec, ...] = (
 
 
 def normalize_url(raw: str) -> str:
-    """Trim whitespace and drop the fragment; require https and a host. Nothing else changes."""
+    """Trim whitespace and drop the fragment; require https, a host and no credentials.
+
+    Rebuilding the URL also lowercases the scheme and drops an empty ``?``; nothing else changes.
+    """
     candidate = raw.strip()
     if not candidate:
         raise SourceListError("URL is blank.")
-    parts = urlsplit(candidate)
+    try:
+        parts = urlsplit(candidate)
+        hostname = parts.hostname
+        has_credentials = parts.username is not None or parts.password is not None
+    except ValueError as error:
+        raise SourceListError(f"URL is malformed: {candidate}") from error
     if parts.scheme != "https":
         raise SourceListError(f"URL must use https: {candidate}")
-    if not parts.hostname:
+    if not hostname:
         raise SourceListError(f"URL has no host: {candidate}")
+    if has_credentials:
+        raise SourceListError("URL must not contain credentials.")
     return urlunsplit(parts._replace(fragment=""))
 
 

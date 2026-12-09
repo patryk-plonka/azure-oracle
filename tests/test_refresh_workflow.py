@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from refresh.models import RefreshRun
@@ -206,6 +207,42 @@ def test_keyboard_interrupt_is_recorded_and_reraised(
     rows = _rows(session_factory)
     assert [(r.status, r.error_type) for r in rows] == [("failed", "KeyboardInterrupt")]
     assert _run(session_factory, T0 + timedelta(minutes=1)).kind == "completed"
+
+
+def _factory_failing_after(
+    factory: Callable[[], Session], healthy_calls: int
+) -> Callable[[], Session]:
+    calls = {"n": 0}
+
+    def flaky() -> Session:
+        calls["n"] += 1
+        if calls["n"] > healthy_calls:
+            raise OperationalError("UPDATE refresh_runs", {}, Exception("connection lost"))
+        return factory()
+
+    return flaky
+
+
+def test_interrupt_survives_database_error_while_recording(
+    session_factory: Callable[[], Session],
+) -> None:
+    def interrupted_body(settings: RunSettings) -> RunSummary:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _run(_factory_failing_after(session_factory, 1), T0, body=interrupted_body)
+
+    assert [r.status for r in _rows(session_factory)] == ["running"]
+
+
+def test_database_error_while_recording_body_exception_propagates(
+    session_factory: Callable[[], Session],
+) -> None:
+    def failing_body(settings: RunSettings) -> RunSummary:
+        raise RuntimeError("boom")
+
+    with pytest.raises(OperationalError):
+        _run(_factory_failing_after(session_factory, 1), T0, body=failing_body)
 
 
 def test_zero_interval_always_runs(session_factory: Callable[[], Session]) -> None:

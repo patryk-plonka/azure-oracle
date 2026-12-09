@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from refresh.run_guard import GuardDecision
@@ -64,8 +65,14 @@ def run_refresh(
     try:
         summary = body(settings)
     except BaseException as error:
-        with session_factory() as session:
-            fail_run(session, start.run_id, error, clock())
+        try:
+            with session_factory() as session:
+                fail_run(session, start.run_id, error, clock())
+        except SQLAlchemyError:
+            # Recording an interrupt is best-effort: never let a database error replace
+            # the operator's Ctrl-C/exit. The row is reclaimed later as AbandonedRun.
+            if isinstance(error, Exception):
+                raise
         if not isinstance(error, Exception):
             raise
         return RunOutcome(

@@ -357,4 +357,4 @@ The new revision is additive (one new table). Downgrade drops it. Existing table
 
 #### Manual
 
-- [ ] 3.6 Operator smoke run against a disposable local Postgres
+- [x] 3.6 Operator smoke run against a disposable local Postgres

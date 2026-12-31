@@ -324,6 +324,13 @@ No database schema migration is introduced by this plan. Existing releases may e
 - Railway deployment reference: `https://docs.railway.com/cli/deployment`
 - Railway CLI 5.30.1 release: `https://github.com/railwayapp/cli/releases/tag/v5.30.1`
 
+## Addenda
+
+- 2026-12-31 (impl-review F1): Deployment correlation selects the newest Railway deployment whose message is the source SHA, so a re-run of the same SHA can pass. Railway CLI 5.30.1 prints no deployment ID in attached JSON mode, so the ID named in "Deployment correlation" cannot come from `railway up`.
+- 2026-12-31 (impl-review F2): Re-runs are refused before the upload when the triggering SHA is no longer the head of `main`.
+- 2026-12-31 (impl-review F3): Deploy and quality jobs, and the Railway and verifier steps, have explicit timeouts.
+- 2026-12-31 (impl-review F8): "Every push starts exactly one release run" holds only for releases that start. GitHub keeps one pending run per concurrency group, so a newer push replaces a waiting release and carries its commits.
+
 ## Progress
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.

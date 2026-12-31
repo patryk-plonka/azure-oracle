@@ -27,6 +27,10 @@ SHA. A successful quality job then starts one serialized, non-canceling Railway
 deployment and verifies that the running application reports that same SHA and
 returns HTTP 200 from `/health`.
 
+Only one release can wait behind a running one. A newer push replaces a release
+that has not started, so after several quick pushes the skipped commits ship with
+the newest one and have no release evidence of their own.
+
 The workflow is fully automatic after its exact-SHA quality checks. Do not add
 an environment approval timer or reviewer unless the product's automatic
 release requirement is deliberately changed.
@@ -98,18 +102,20 @@ The Railway activation health check targets `/health`.
 ## 4. Automatic Release Sequence
 
 1. A `push` to `main` starts `Deploy Production` for the triggering full SHA.
+   The whole workflow, including its quality jobs, runs inside the fixed
+   non-canceling `railway-production` concurrency group.
 2. The reusable quality job checks out that exact SHA and runs Ruff, mypy, and
    the PostgreSQL-backed test/coverage suite.
-3. The deploy job enters fixed non-canceling `railway-production` concurrency
-   and the `production` Environment.
+3. The deploy job enters the `production` Environment.
 4. The job checks out the same SHA with persisted credentials disabled.
 5. It generates `release.json` containing exactly that SHA. The file exists in
    the uploaded source bundle but is not committed.
 6. Railway CLI 5.30.1 uploads the source in attached JSON mode with explicit
    project, environment, and service targets. The SHA is also attached as the
    deployment message for provider-record correlation.
-7. The workflow requires one matching `SUCCESS` deployment from
-   `railway deployment list --json`.
+7. The workflow requires the newest deployment with that SHA in
+   `railway deployment list --json` to be `SUCCESS`. Older attempts for the same
+   SHA are ignored unless one is still `SUCCESS`, which is ambiguous and fails.
 8. `verify_release.py` checks HTTPS `/version` first and requires exact full-SHA
    equality, then checks `/health` for HTTP 200. Retries and request/overall
    timeouts are bounded.
@@ -152,7 +158,10 @@ release as proof of database readiness.
    logs in Railway. Redact credentials and connection strings before sharing.
 4. Determine whether failure occurred in quality, CLI installation/upload,
    Railway terminal status, `/version`, or `/health`.
-5. Do not automatically roll back. Startup may already have applied a
+5. For a transient failure, re-run the failed jobs. This deploys the same SHA
+   again, including its startup migrations. A re-run is refused when `main` has
+   moved on, because it would put older code back; push a fix instead.
+6. Do not automatically roll back. Startup may already have applied a
    forward-only migration, so code/schema compatibility requires human review.
 
 To stop future automatic releases, disable `Deploy Production` in GitHub Actions

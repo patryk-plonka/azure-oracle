@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 
 _FULL_GIT_SHA = re.compile(r"[0-9a-f]{40}")
 _TERMINAL_RAILWAY_STATUSES = {"success", "failed", "crashed"}
+_RAILWAY_STATUS = re.compile(r"[A-Z_]{1,32}")
 
 
 class VerificationError(RuntimeError):
@@ -49,12 +49,17 @@ def _require_full_sha(value: str) -> str:
 
 
 def _endpoint_urls(base_url: str) -> tuple[str, str, tuple[str, str, int | None]]:
-    parsed = urlsplit(base_url)
+    try:
+        # httpx normalizes the default port, so origins compare like response URLs.
+        parsed = httpx.URL(base_url)
+    except (httpx.InvalidURL, ValueError) as exc:
+        raise VerificationError(
+            "invalid_base_url", "Application base URL must be a valid HTTPS URL."
+        ) from exc
     if (
         parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
+        or not parsed.host
+        or parsed.userinfo
         or parsed.query
         or parsed.fragment
     ):
@@ -63,7 +68,7 @@ def _endpoint_urls(base_url: str) -> tuple[str, str, tuple[str, str, int | None]
         )
 
     base = base_url.rstrip("/")
-    origin = (parsed.scheme, parsed.hostname.lower(), parsed.port)
+    origin = (parsed.scheme, parsed.host.lower(), parsed.port)
     return f"{base}/version", f"{base}/health", origin
 
 
@@ -94,11 +99,20 @@ def _load_up_status(path: Path) -> str:
         raise VerificationError(
             "railway_up_ambiguous", "Railway deployment result has no unique terminal status."
         )
-    if terminal_statuses[0] != "success":
+    return terminal_statuses[0].upper()
+
+
+def _deployment_created_at(deployment: dict[str, Any]) -> datetime:
+    created_at = deployment.get("createdAt")
+    try:
+        parsed = datetime.fromisoformat(created_at) if isinstance(created_at, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
         raise VerificationError(
-            "railway_up_failed", "Railway reported an unsuccessful deployment."
+            "railway_deployment_invalid", "Railway deployment timestamp is invalid."
         )
-    return "SUCCESS"
+    return parsed
 
 
 def _deployment_for_sha(path: Path, expected_sha: str) -> dict[str, str]:
@@ -122,16 +136,25 @@ def _deployment_for_sha(path: Path, expected_sha: str) -> dict[str, str]:
         if isinstance(meta, dict) and meta.get("cliMessage") == expected_sha:
             matching.append(item)
 
-    if len(matching) != 1:
+    # A workflow re-run deploys the same SHA again, so earlier attempts can also match.
+    # Releases are serialized: the newest match is this run's deployment.
+    matching.sort(key=_deployment_created_at, reverse=True)
+    if (
+        not matching
+        or (
+            len(matching) > 1
+            and _deployment_created_at(matching[0]) == _deployment_created_at(matching[1])
+        )
+        or sum(item.get("status") == "SUCCESS" for item in matching) > 1
+    ):
         raise VerificationError(
             "railway_deployment_ambiguous",
-            "Expected one Railway deployment correlated to the source SHA.",
+            "Expected one current Railway deployment correlated to the source SHA.",
         )
 
     deployment = matching[0]
     deployment_id = deployment.get("id")
     status = deployment.get("status")
-    created_at = deployment.get("createdAt")
     if not isinstance(deployment_id, str):
         raise VerificationError(
             "railway_deployment_invalid", "Railway deployment ID is invalid."
@@ -142,25 +165,15 @@ def _deployment_for_sha(path: Path, expected_sha: str) -> dict[str, str]:
         raise VerificationError(
             "railway_deployment_invalid", "Railway deployment ID is invalid."
         ) from exc
-    if status != "SUCCESS":
+    if not isinstance(status, str) or _RAILWAY_STATUS.fullmatch(status) is None:
         raise VerificationError(
-            "railway_deployment_failed", "Correlated Railway deployment is not successful."
+            "railway_deployment_invalid", "Railway deployment status is invalid."
         )
-    if not isinstance(created_at, str):
-        raise VerificationError(
-            "railway_deployment_invalid", "Railway deployment timestamp is invalid."
-        )
-    try:
-        datetime.fromisoformat(created_at)
-    except ValueError as exc:
-        raise VerificationError(
-            "railway_deployment_invalid", "Railway deployment timestamp is invalid."
-        ) from exc
 
     return {
         "deployment_id": deployment_id,
         "status": status,
-        "created_at": created_at,
+        "created_at": deployment["createdAt"],
     }
 
 
@@ -212,7 +225,7 @@ def _check_endpoint(
                     }
                 try:
                     payload: object = response.json()
-                except json.JSONDecodeError:
+                except ValueError:  # malformed JSON or undecodable bytes
                     last_code = "version_malformed_json"
                 else:
                     if not isinstance(payload, dict) or set(payload) != {"git_sha"}:
@@ -331,9 +344,23 @@ def verify_release(
         expected_sha = _require_full_sha(expected_sha)
         version_url, health_url, origin = _endpoint_urls(base_url)
         up_status = _load_up_status(up_result_path)
-        railway = _deployment_for_sha(deployment_list_path, expected_sha)
-        railway["up_status"] = up_status
-        evidence["railway"] = railway
+        try:
+            railway = _deployment_for_sha(deployment_list_path, expected_sha)
+        except VerificationError:
+            if up_status == "SUCCESS":
+                raise
+        else:
+            # Recorded before judging it, so a failed release names its deployment.
+            railway["up_status"] = up_status
+            evidence["railway"] = railway
+        if up_status != "SUCCESS":
+            raise VerificationError(
+                "railway_up_failed", "Railway reported an unsuccessful deployment."
+            )
+        if evidence["railway"]["status"] != "SUCCESS":
+            raise VerificationError(
+                "railway_deployment_failed", "Correlated Railway deployment is not successful."
+            )
 
         deadline = monotonic() + policy.overall_timeout_seconds
         evidence["version"] = _check_endpoint(

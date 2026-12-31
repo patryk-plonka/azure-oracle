@@ -46,7 +46,8 @@ Every push to `main` runs the canonical Ruff, mypy, and PostgreSQL-backed
 coverage workflow for the triggering full Git SHA. After those checks pass,
 `.github/workflows/deploy-production.yml` creates one serialized,
 non-canceling Railway production deployment, verifies its exact runtime SHA,
-and checks process liveness.
+and checks process liveness. Only one release waits at a time: a newer push
+replaces a release that has not started yet and includes its commits.
 
 `GET /version` is public and returns only `{"git_sha": "<value>"}` with
 `Cache-Control: no-store`. A normal local checkout has no generated
@@ -165,8 +166,8 @@ changed outside this rollout, remove any AI requirement separately; this
 workflow is advisory and must not be required by this change. A marked bot
 comment may be removed manually without editing human or unmarked comments.
 
-Railway receives only `DATABASE_URL`; do not configure `TEST_DATABASE_URL` as a
-Railway production variable.
+Of the two database variables, Railway receives only `DATABASE_URL`; do not
+configure `TEST_DATABASE_URL` as a Railway production variable.
 
 ## Developer Onboarding
 

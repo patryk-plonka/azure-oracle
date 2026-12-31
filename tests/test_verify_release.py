@@ -17,6 +17,7 @@ from verify_release import (
 FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER_SHA = "89abcdef0123456789abcdef0123456789abcdef"
 DEPLOYMENT_ID = "7422c95b-c604-46bc-9de4-b7a43e1fd53d"
+EARLIER_DEPLOYMENT_ID = "0b0f6c1e-3d0a-4c55-9a55-6f1f0f4f2c11"
 BASE_URL = "https://azlimits.example"
 POLICY = RetryPolicy(
     attempts=3,
@@ -141,6 +142,7 @@ def test_rejects_mismatched_unknown_or_malformed_runtime_sha(
         httpx.Response(200, text="not-json"),
         httpx.Response(200, json={"git_sha": FULL_SHA, "branch": "main"}),
         httpx.Response(200, json=[FULL_SHA]),
+        httpx.Response(200, content=b"\xff\xfe\xfa"),
     ],
 )
 def test_rejects_malformed_version_json(tmp_path: Path, response: httpx.Response) -> None:
@@ -227,6 +229,8 @@ def test_cross_origin_response_is_rejected() -> None:
         "http://azlimits.example",
         "https://user:password@azlimits.example",
         "https://azlimits.example?token=secret",
+        "https://azlimits.example:not-a-port",
+        "https://azlimits.example\n",
     ],
 )
 def test_non_https_or_credential_bearing_base_url_is_rejected(
@@ -283,6 +287,135 @@ def test_missing_ambiguous_or_failed_deployment_is_rejected(
         )
 
     assert error.value.code == expected_code
+
+
+def _deployment(deployment_id: str, status: str, created_at: str) -> dict[str, object]:
+    return {
+        "id": deployment_id,
+        "status": status,
+        "createdAt": created_at,
+        "meta": {"cliMessage": FULL_SHA},
+    }
+
+
+def _healthy_release(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/version":
+        return httpx.Response(200, json={"git_sha": FULL_SHA})
+    return httpx.Response(200)
+
+
+@pytest.mark.parametrize("earlier_status", ["FAILED", "CRASHED", "REMOVED"])
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_rerun_correlates_the_newest_deployment_for_the_same_sha(
+    tmp_path: Path, earlier_status: str, newest_first: bool
+) -> None:
+    deployments = [
+        _deployment(DEPLOYMENT_ID, "SUCCESS", "2026-08-26T10:05:00Z"),
+        _deployment(EARLIER_DEPLOYMENT_ID, earlier_status, "2026-08-26T10:00:00Z"),
+    ]
+    if not newest_first:
+        deployments.reverse()
+
+    evidence = _run(tmp_path, _healthy_release, deployments=deployments)
+
+    assert evidence["railway"]["deployment_id"] == DEPLOYMENT_ID
+
+
+def test_earlier_success_cannot_stand_in_for_a_newer_failed_deployment(tmp_path: Path) -> None:
+    deployments = [
+        _deployment(EARLIER_DEPLOYMENT_ID, "SUCCESS", "2026-08-26T10:00:00Z"),
+        _deployment(DEPLOYMENT_ID, "FAILED", "2026-08-26T10:05:00Z"),
+    ]
+
+    with pytest.raises(VerificationError) as error:
+        _run(tmp_path, _healthy_release, deployments=deployments)
+
+    assert error.value.code == "railway_deployment_failed"
+
+
+@pytest.mark.parametrize(
+    ("deployments", "expected_code"),
+    [
+        (
+            [
+                _deployment(DEPLOYMENT_ID, "SUCCESS", "2026-08-26T10:00:00Z"),
+                _deployment(EARLIER_DEPLOYMENT_ID, "FAILED", "2026-08-26T10:00:00Z"),
+            ],
+            "railway_deployment_ambiguous",
+        ),
+        (
+            [_deployment(DEPLOYMENT_ID, "SUCCESS", "2026-08-26T10:00:00")],
+            "railway_deployment_invalid",
+        ),
+        (
+            [_deployment(DEPLOYMENT_ID, "SUCCESS", "not-a-timestamp")],
+            "railway_deployment_invalid",
+        ),
+        (
+            [_deployment(DEPLOYMENT_ID, "raw provider text", "2026-08-26T10:00:00Z")],
+            "railway_deployment_invalid",
+        ),
+        (
+            [_deployment("not-a-uuid", "SUCCESS", "2026-08-26T10:00:00Z")],
+            "railway_deployment_invalid",
+        ),
+    ],
+)
+def test_tied_or_invalid_deployment_records_are_rejected(
+    tmp_path: Path, deployments: object, expected_code: str
+) -> None:
+    with pytest.raises(VerificationError) as error:
+        _run(tmp_path, _healthy_release, deployments=deployments)
+
+    assert error.value.code == expected_code
+
+
+def test_explicit_default_https_port_is_accepted(tmp_path: Path) -> None:
+    evidence = _run(tmp_path, _healthy_release, base_url=f"{BASE_URL}:443")
+
+    assert evidence["verification"]["status"] == "success"
+
+
+@pytest.mark.parametrize("list_status", ["FAILED", "CRASHED"])
+def test_failed_release_evidence_names_the_railway_deployment(
+    tmp_path: Path, list_status: str
+) -> None:
+    summary_path = tmp_path / "summary.md"
+
+    with pytest.raises(VerificationError) as error:
+        _run(
+            tmp_path,
+            _healthy_release,
+            up_lines=[{"status": list_status.lower()}],
+            deployments=[_deployment(DEPLOYMENT_ID, list_status, "2026-08-26T10:00:00Z")],
+            summary_path=summary_path,
+        )
+
+    assert error.value.code == "railway_up_failed"
+    evidence = json.loads((tmp_path / "release-evidence.json").read_text(encoding="utf-8"))
+    assert evidence["railway"] == {
+        "deployment_id": DEPLOYMENT_ID,
+        "status": list_status,
+        "created_at": "2026-08-26T10:00:00Z",
+        "up_status": list_status,
+    }
+    assert DEPLOYMENT_ID in summary_path.read_text(encoding="utf-8")
+
+
+def test_failed_up_keeps_its_code_when_no_deployment_can_be_correlated(tmp_path: Path) -> None:
+    with pytest.raises(VerificationError) as error:
+        _run(tmp_path, _healthy_release, up_lines=[{"status": "failed"}], deployments=[])
+
+    assert error.value.code == "railway_up_failed"
+
+
+def test_missing_terminal_status_records_no_deployment(tmp_path: Path) -> None:
+    with pytest.raises(VerificationError) as error:
+        _run(tmp_path, _healthy_release, up_lines=[{"message": "building"}])
+
+    assert error.value.code == "railway_up_ambiguous"
+    evidence = json.loads((tmp_path / "release-evidence.json").read_text(encoding="utf-8"))
+    assert "railway" not in evidence
 
 
 def test_correlation_uses_railway_cli_message_field(tmp_path: Path) -> None:

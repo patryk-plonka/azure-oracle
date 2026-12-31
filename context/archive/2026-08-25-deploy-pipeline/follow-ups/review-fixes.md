@@ -1,6 +1,6 @@
 # Review follow-ups: deploy-pipeline
 
-- [ ] **F6** — `context/archive/2026-08-25-deploy-pipeline/plan.md` (Progress 4.4-4.8) and `context/deployment/deploy-plan.md` section 9.
+- [x] **F6** — **Closed 2026-12-31: waived by the owner. No evidence was recorded and none is required; the items below are kept for history only.** `context/archive/2026-08-25-deploy-pipeline/plan.md` (Progress 4.4-4.8) and `context/deployment/deploy-plan.md` section 9.
   - **Fix**: Record the operator's evidence for rows 4.4-4.8 in the plan's `## Addenda`, then tick the matching runbook checklist items.
   - **Reason not applied**: It needs facts only the operator and Railway have. The review does not invent evidence.
   - **Already confirmed from the public GitHub Actions API on 2026-12-31**:

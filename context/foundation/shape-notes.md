@@ -69,7 +69,7 @@ Prior MVP shape session archived at `context/foundation/archive/shape-notes-2026
 - **Purpose:** AzLimits serves source-backed Azure limitation records to AI agents (MCP) and humans (REST).
 - **Hosting / data access:** the application is hosted on Railway and only **reads** the limitation data from Postgres.
 - **How data gets in today:** the database was updated **once, manually**. The repo script `seed.py <csv_path>` imports the curated CSV `concept/azure_limitations_db.csv`. It validates required fields and enum values, requires at least 93 records, and upserts sources and limitations.
-- **Where sources live today:** only in old design documents. The 10 harvested sources are listed in `concept/azure_limitations_POC_report.md` §6 (Microsoft Learn docs and troubleshoot pages, Azure Local known-issues markdown on GitHub, ACR and Container Apps GitHub issues). The intended workflow was sketched in `concept/azure_limitations_service_concept.md` §2 and in `concept.md` "Ingestion workflow". No machine-readable source list exists yet.
+- **Where sources live today:** only in old design documents, which are no longer in the repository. The 10 harvested sources from the POC report §6 are kept as `POC_SOURCES` in `refresh/sources.py` (Microsoft Learn docs and troubleshoot pages, Azure Local known-issues markdown on GitHub, ACR and Container Apps GitHub issues). The intended workflow was sketched in the service concept document. No machine-readable source list existed when this was written.
 - **Users:** a single operator (the project owner). Consumers of the data (agents, REST callers) only read it.
 - **Tech stack (as-is):** Python, Postgres (Neon), Railway. Consumers authenticate with GitHub OAuth. CI is GitHub Actions: PR quality checks plus an exact-SHA release pipeline that deploys the API to Railway.
 
@@ -114,7 +114,7 @@ Smallest proving flow (delta for the operator):
 - A run started before the configured interval (default 24h) has elapsed since the last recorded run is skipped with an explanatory message.
 
 ### Secondary
-- The workflow refreshes all 10 sources listed in `concept/azure_limitations_POC_report.md` §6, not just one.
+- The workflow refreshes all 10 POC report sources (`POC_SOURCES` in `refresh/sources.py`), not just one.
 
 ### Guardrails
 - Provenance: no record is applied to the database without source URL, quote, confidence, and verification state.

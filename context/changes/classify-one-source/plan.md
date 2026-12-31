@@ -397,7 +397,7 @@ There is no schema change and no Alembic revision. `RunSummary` gains defaulted 
 - CLI injection pattern: `refresh/cli.py:158`
 - Field enums: `seed.py:28-66`; served-records filter: `main.py:472`
 - Write-boundary test pattern: `tests/test_refresh_workflow.py:248`, `tests/conftest.py:65-90`
-- Concept normalization rule (Learn = high, GitHub = medium): `concept/azure_limitations_service_concept.md` §2
+- Concept normalization rule: Learn docs = high confidence, GitHub issues = medium until corroborated (carried over from the service concept document, which is no longer in the repository)
 - Previous slices: `context/archive/2026-12-07-refresh-run-guard/plan.md`, `context/archive/2026-12-09-refresh-source-list/plan.md`
 
 ## Progress

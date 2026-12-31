@@ -41,9 +41,10 @@ _LEARN = "https://learn.microsoft.com/en-us"
 _ACR = "https://github.com/Azure/acr/issues"
 _ACA = "https://github.com/microsoft/azure-container-apps/issues"
 
-# Machine-readable form of concept/azure_limitations_POC_report.md §6. Item 10
-# ("Product GitHub repo issues") expands to the six issues it names; titles and
-# types as in concept/azure_limitations_db.csv.
+# The POC report's §6 source list. The report is no longer in the repository, so
+# this is the authoritative copy. Item 10 ("Product GitHub repo issues") expands
+# to the six issues it names; titles and types as in
+# concept/azure_limitations_db.csv.
 POC_SOURCES: tuple[SourceSpec, ...] = (
     SourceSpec(
         f"{_LEARN}/azure/azure-resource-manager/management/azure-subscription-service-limits",

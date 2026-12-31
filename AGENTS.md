@@ -12,7 +12,7 @@ Azure Oracle (AzLimits) is a Python 3.12 FastAPI scaffold for a source-backed Az
 ## Project Structure
 
 - `main.py` is the current executable entry point; keep application code in the repository root until a package layout is introduced deliberately.
-- `concept.md` and `concept/` contain product research and the seed Azure-limitation material. Preserve source and verification metadata when evolving that dataset.
+- `concept/` contains the seed Azure-limitation dataset. Preserve source and verification metadata when evolving that dataset.
 - `context/foundation/` is the project handoff: consult `archive/2026-12-06-prd.md` (PRD v1) for the MVP requirements and guardrails, `prd.md` (PRD v2) for the active refresh-workflow change, and `tech-stack.md` for the chosen tooling and deployment direction.
 - `context/archive/` is immutable. Do not edit archived material; create a new change instead.
 

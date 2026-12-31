@@ -52,16 +52,19 @@ def test_support_status_mapping_matches_the_seed_vocabulary():
 
 
 def test_aggregate_verdict_uses_severity_precedence():
+    assert (
+        aggregate_verdict(
+            map_support_status(status)
+            for status in ("not_supported", "known_issue", "supported", "partially_supported")
+        )
+        == "unsupported"
+    )
     assert aggregate_verdict(
-        map_support_status(status)
-        for status in ("not_supported", "known_issue", "supported", "partially_supported")
-    ) == "unsupported"
-    assert aggregate_verdict(map_support_status(status) for status in ("known_issue", "supported")) == (
-        "constrained"
-    )
-    assert aggregate_verdict(map_support_status(status) for status in ("supported", "supported")) == (
-        "supported"
-    )
+        map_support_status(status) for status in ("known_issue", "supported")
+    ) == ("constrained")
+    assert aggregate_verdict(
+        map_support_status(status) for status in ("supported", "supported")
+    ) == ("supported")
     assert aggregate_verdict([]) == "supported"
 
 

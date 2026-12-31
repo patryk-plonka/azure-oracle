@@ -219,7 +219,9 @@ async def test_mcp_tool_returns_complete_structured_search_response(
         result = await client.call_tool("search_limitations", {"q": "AKS"})
 
     assert not result.is_error
-    assert result.structured_content == SearchResponse.model_validate(search_payload()).model_dump(mode="json")
+    assert result.structured_content == SearchResponse.model_validate(search_payload()).model_dump(
+        mode="json"
+    )
     request = route.calls.last.request
     assert dict(request.url.params) == {"q": "AKS"}
 

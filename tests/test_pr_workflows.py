@@ -11,9 +11,7 @@ AI_WORKFLOW = ROOT / ".github" / "workflows" / "pr-ai-review.yml"
 DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "deploy-production.yml"
 CHECKOUT_REF = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 SETUP_UV_REF = "astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9"
-UPLOAD_ARTIFACT_REF = (
-    "actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08"
-)
+UPLOAD_ARTIFACT_REF = "actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08"
 
 
 def _workflow(path: Path = QUALITY_WORKFLOW) -> dict[str, Any]:
@@ -52,14 +50,14 @@ def test_quality_workflow_event_permissions_and_runner() -> None:
     workflow = _workflow()
 
     assert workflow["on"] == {
-        "pull_request": {
-            "types": ["opened", "synchronize", "ready_for_review"]
-        },
+        "pull_request": {"types": ["opened", "synchronize", "ready_for_review"]},
         "workflow_call": {},
     }
     assert workflow["permissions"] == {"contents": "read"}
-    assert set(workflow["jobs"]) == {"lint", "typecheck", "tests"}
+    assert set(workflow["jobs"]) == {"lint", "audit", "typecheck", "tests"}
     assert all(job["runs-on"] == "ubuntu-24.04" for job in workflow["jobs"].values())
+    # A release holds the production concurrency group while these jobs run.
+    assert all(job["timeout-minutes"] == 15 for job in workflow["jobs"].values())
 
 
 def test_quality_workflow_uses_immutable_actions_and_locked_python() -> None:
@@ -81,7 +79,14 @@ def test_quality_workflow_uses_immutable_actions_and_locked_python() -> None:
 def test_quality_workflow_runs_canonical_checks() -> None:
     jobs = _workflow()["jobs"]
 
-    assert _runs(jobs["lint"])[-1] == "uv run ruff check ."
+    assert _runs(jobs["lint"])[-2:] == ["uv run ruff check .", "uv run ruff format --check ."]
+    assert _runs(jobs["audit"])[-2:] == [
+        (
+            "uv export --locked --no-hashes --format requirements-txt --no-emit-project "
+            '--output-file "$RUNNER_TEMP/requirements.txt"'
+        ),
+        'uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --no-deps',
+    ]
     assert _runs(jobs["typecheck"])[-1] == "uv run mypy ."
     assert _runs(jobs["tests"])[-1] == (
         "uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing"
@@ -113,6 +118,8 @@ def test_only_required_github_and_concept_assets_are_trackable() -> None:
         ".github/workflows/deploy-production.yml",
         ".github/pr-ai-review-rubric.md",
         "concept/azure_limitations_db.csv",
+        # `railway up` honors .gitignore: ignoring this would deploy an `unknown` SHA.
+        "release.json",
     ]
     ignored = [
         ".github/local-course-material.md",
@@ -126,9 +133,7 @@ def test_only_required_github_and_concept_assets_are_trackable() -> None:
 
 
 def test_coverage_policy_measures_application_line_and_branch_coverage() -> None:
-    configuration = tomllib.loads(
-        (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
+    configuration = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     coverage = configuration["tool"]["coverage"]
 
     assert coverage["run"]["branch"] is True
@@ -147,9 +152,7 @@ def test_ai_workflow_event_eligibility_permissions_and_runner() -> None:
     workflow = _workflow(AI_WORKFLOW)
     job = workflow["jobs"]["review"]
 
-    assert workflow["on"] == {
-        "pull_request_target": {"types": ["opened", "ready_for_review"]}
-    }
+    assert workflow["on"] == {"pull_request_target": {"types": ["opened", "ready_for_review"]}}
     assert workflow["permissions"] == {
         "contents": "read",
         "pull-requests": "write",
@@ -245,9 +248,7 @@ def test_deploy_workflow_has_exact_trigger_permissions_and_serialization() -> No
         "cancel-in-progress": False,
     }
     assert set(workflow["jobs"]) == {"quality", "deploy"}
-    assert workflow["jobs"]["quality"] == {
-        "uses": "./.github/workflows/pr-quality.yml"
-    }
+    assert workflow["jobs"]["quality"] == {"uses": "./.github/workflows/pr-quality.yml"}
     deploy = workflow["jobs"]["deploy"]
     assert deploy["needs"] == "quality"
     assert deploy["environment"] == "production"
@@ -261,7 +262,9 @@ def test_deploy_workflow_checks_out_exact_sha_and_generates_metadata_first() -> 
         index for index, step in enumerate(steps) if step.get("name") == "Generate release metadata"
     )
     deploy_index = next(
-        index for index, step in enumerate(steps) if step.get("name") == "Deploy exact source to Railway"
+        index
+        for index, step in enumerate(steps)
+        if step.get("name") == "Deploy exact source to Railway"
     )
 
     assert checkout == {
@@ -276,6 +279,50 @@ def test_deploy_workflow_checks_out_exact_sha_and_generates_metadata_first() -> 
     assert "${{" not in metadata["run"]
 
 
+def test_deploy_workflow_uses_only_immutable_actions() -> None:
+    deploy = _workflow(DEPLOY_WORKFLOW)["jobs"]["deploy"]
+
+    assert _uses(deploy) == [CHECKOUT_REF, SETUP_UV_REF, UPLOAD_ARTIFACT_REF]
+
+
+def test_deploy_workflow_bounds_every_long_running_step() -> None:
+    deploy = _workflow(DEPLOY_WORKFLOW)["jobs"]["deploy"]
+    limits = {
+        step["name"]: step["timeout-minutes"]
+        for step in _steps(deploy)
+        if "timeout-minutes" in step
+    }
+
+    assert limits == {
+        "Deploy exact source to Railway": 20,
+        "Correlate Railway deployment status": 5,
+        "Verify runtime SHA and health": 5,
+    }
+    # Leaves room for setup and for the evidence steps after a timed-out upload.
+    assert deploy["timeout-minutes"] == 40
+
+
+def test_deploy_workflow_refuses_superseded_reruns_before_deploying() -> None:
+    steps = _steps(_workflow(DEPLOY_WORKFLOW)["jobs"]["deploy"])
+    names = [step.get("name") for step in steps]
+    guard = steps[names.index("Refuse to re-run a superseded release")]
+
+    assert names.index("Refuse to re-run a superseded release") < names.index(
+        "Deploy exact source to Railway"
+    )
+    assert guard["if"] == "github.run_attempt > 1"
+    assert guard["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "EXPECTED_GIT_SHA": "${{ github.sha }}",
+    }
+    assert "continue-on-error" not in guard
+    assert "commits/main" in guard["run"]
+    assert "exit 1" in guard["run"]
+    assert "${{" not in guard["run"]
+    # An `if:` here could let the upload run after the guard has failed.
+    assert "if" not in steps[names.index("Deploy exact source to Railway")]
+
+
 def test_deploy_workflow_pins_cli_and_targets_railway_explicitly() -> None:
     steps = _steps(_workflow(DEPLOY_WORKFLOW)["jobs"]["deploy"])
     install = next(step for step in steps if step.get("name") == "Install pinned Railway CLI")
@@ -288,18 +335,21 @@ def test_deploy_workflow_pins_cli_and_targets_railway_explicitly() -> None:
     assert '"railway 5.30.1"' in install["run"]
     assert "railway up --json" in deploy["run"]
     assert "--detach" not in deploy["run"]
-    assert "--project \"$RAILWAY_PROJECT_ID\"" in deploy["run"]
-    assert "--environment \"$RAILWAY_ENVIRONMENT_ID\"" in deploy["run"]
-    assert "--service \"$RAILWAY_SERVICE_ID\"" in deploy["run"]
-    assert "--message \"$EXPECTED_GIT_SHA\"" in deploy["run"]
+    assert '--project "$RAILWAY_PROJECT_ID"' in deploy["run"]
+    assert '--environment "$RAILWAY_ENVIRONMENT_ID"' in deploy["run"]
+    assert '--service "$RAILWAY_SERVICE_ID"' in deploy["run"]
+    assert '--message "$EXPECTED_GIT_SHA"' in deploy["run"]
     assert "railway deployment list --json" in status["run"]
-    assert "--project \"$RAILWAY_PROJECT_ID\"" in status["run"]
-    assert "--environment \"$RAILWAY_ENVIRONMENT_ID\"" in status["run"]
-    assert "--service \"$RAILWAY_SERVICE_ID\"" in status["run"]
+    assert '--project "$RAILWAY_PROJECT_ID"' in status["run"]
+    assert '--environment "$RAILWAY_ENVIRONMENT_ID"' in status["run"]
+    assert '--service "$RAILWAY_SERVICE_ID"' in status["run"]
 
 
 def test_deploy_workflow_scopes_token_to_railway_cli_steps_only() -> None:
-    steps = _steps(_workflow(DEPLOY_WORKFLOW)["jobs"]["deploy"])
+    workflow = _workflow(DEPLOY_WORKFLOW)
+    assert "env" not in workflow
+    assert all("env" not in job for job in workflow["jobs"].values())
+    steps = _steps(workflow["jobs"]["deploy"])
     token_steps = [step for step in steps if "RAILWAY_TOKEN" in step.get("env", {})]
 
     assert [step["name"] for step in token_steps] == [
@@ -307,13 +357,13 @@ def test_deploy_workflow_scopes_token_to_railway_cli_steps_only() -> None:
         "Correlate Railway deployment status",
     ]
     assert all(
-        step["env"]["RAILWAY_TOKEN"] == "${{ secrets.RAILWAY_TOKEN }}"
-        for step in token_steps
+        step["env"]["RAILWAY_TOKEN"] == "${{ secrets.RAILWAY_TOKEN }}" for step in token_steps
     )
     workflow_text = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
+    assert workflow_text.count("secrets.") == len(token_steps)
     for forbidden in [
         "DATABASE_URL",
-        "GITHUB_CLIENT_SECRET",
+        "GITHUB_OAUTH_CLIENT_SECRET",
         "TOKEN_HASH_SALT",
         "OPENROUTER",
         "RAILWAY_API_TOKEN",
@@ -339,9 +389,10 @@ def test_deploy_workflow_runs_verifier_after_status_and_retains_safe_evidence() 
     assert status_index < verify_index
     verify = steps[verify_index]
     assert verify["if"] == "always()"
+    assert "continue-on-error" not in verify
     assert "verify_release.py" in verify["run"]
-    assert "--expected-sha \"$EXPECTED_GIT_SHA\"" in verify["run"]
-    assert "--base-url \"$APPLICATION_URL\"" in verify["run"]
+    assert '--expected-sha "$EXPECTED_GIT_SHA"' in verify["run"]
+    assert '--base-url "$APPLICATION_URL"' in verify["run"]
     assert "--output release-evidence.json" in verify["run"]
     assert "RAILWAY_TOKEN" not in verify["env"]
     assert artifact["if"] == "always()"

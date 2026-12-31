@@ -100,7 +100,9 @@ def test_opens_exact_login_url() -> None:
     assert opened == [f"{API_URL}/auth/login"]
 
 
-def test_cli_rejects_remote_http_without_opening_browser(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+def test_cli_rejects_remote_http_without_opening_browser(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     monkeypatch.setattr("onboarding_cli.webbrowser.open", lambda _: pytest.fail("browser opened"))
 
     assert main(["--api-base-url", "http://unsafe.example.test"]) == 1
@@ -179,17 +181,24 @@ def test_typed_rest_methods_use_expected_requests() -> None:
     assert client.get_eula(ONBOARDING_CREDENTIAL) == EulaDocumentResponse(
         version="demo-v1", content="Terms"
     )
-    assert client.accept_eula(ONBOARDING_CREDENTIAL, "demo-v1") == EulaAcceptanceResponse.model_validate(
-        accept_route.calls.last.response.json()
-    )
-    assert client.create_token(ISSUANCE_CREDENTIAL, "local-mcp") == TokenCreateResponse.model_validate(
-        token_route.calls.last.response.json()
-    )
+    assert client.accept_eula(
+        ONBOARDING_CREDENTIAL, "demo-v1"
+    ) == EulaAcceptanceResponse.model_validate(accept_route.calls.last.response.json())
+    assert client.create_token(
+        ISSUANCE_CREDENTIAL, "local-mcp"
+    ) == TokenCreateResponse.model_validate(token_route.calls.last.response.json())
 
-    assert eula_route.calls.last.request.headers["Authorization"] == f"Bearer {ONBOARDING_CREDENTIAL}"
-    assert accept_route.calls.last.request.headers["Authorization"] == f"Bearer {ONBOARDING_CREDENTIAL}"
+    assert (
+        eula_route.calls.last.request.headers["Authorization"] == f"Bearer {ONBOARDING_CREDENTIAL}"
+    )
+    assert (
+        accept_route.calls.last.request.headers["Authorization"]
+        == f"Bearer {ONBOARDING_CREDENTIAL}"
+    )
     assert accept_route.calls.last.request.content == b'{"version":"demo-v1"}'
-    assert token_route.calls.last.request.headers["Authorization"] == f"Bearer {ISSUANCE_CREDENTIAL}"
+    assert (
+        token_route.calls.last.request.headers["Authorization"] == f"Bearer {ISSUANCE_CREDENTIAL}"
+    )
     assert token_route.calls.last.request.content == b'{"name":"local-mcp"}'
 
 
@@ -314,9 +323,13 @@ def test_interactive_workflow_uses_hidden_credential_and_handoff() -> None:
     )
 
     assert opened == [f"{API_URL}/auth/login"]
-    assert eula_route.calls.last.request.headers["Authorization"] == f"Bearer {ONBOARDING_CREDENTIAL}"
+    assert (
+        eula_route.calls.last.request.headers["Authorization"] == f"Bearer {ONBOARDING_CREDENTIAL}"
+    )
     assert accept_route.calls.last.request.content == b'{"version":"demo-v1"}'
-    assert token_route.calls.last.request.headers["Authorization"] == f"Bearer {ISSUANCE_CREDENTIAL}"
+    assert (
+        token_route.calls.last.request.headers["Authorization"] == f"Bearer {ISSUANCE_CREDENTIAL}"
+    )
     assert token_route.calls.last.request.content == b'{"name":"local-mcp"}'
     assert reveal_stream.writes == [f"{RAW_TOKEN}\n"]
     assert reveal_stream.flush_count == 1
@@ -330,7 +343,9 @@ def test_interactive_workflow_uses_hidden_credential_and_handoff() -> None:
 @respx.mock
 def test_declined_eula_has_no_state_changing_requests() -> None:
     respx.get(f"{API_URL}/auth/eula").mock(return_value=_eula_response())
-    accept_route = respx.post(f"{API_URL}/auth/eula/accept").mock(return_value=_acceptance_response())
+    accept_route = respx.post(f"{API_URL}/auth/eula/accept").mock(
+        return_value=_acceptance_response()
+    )
     token_route = respx.post(f"{API_URL}/auth/tokens").mock(return_value=_token_response())
     client = OnboardingApiClient(API_URL)
     output: list[str] = []
@@ -349,9 +364,7 @@ def test_declined_eula_has_no_state_changing_requests() -> None:
 
 
 @respx.mock
-@pytest.mark.parametrize(
-    "status", [401, 403, 409, 500]
-)
+@pytest.mark.parametrize("status", [401, 403, 409, 500])
 def test_eula_accept_failure_is_not_retried_and_requires_restart(status: int) -> None:
     respx.get(f"{API_URL}/auth/eula").mock(return_value=_eula_response())
     accept_route = respx.post(f"{API_URL}/auth/eula/accept").mock(
@@ -587,6 +600,7 @@ def test_reveal_failure_never_retries_or_discloses_token(failure: str) -> None:
     respx.post(f"{API_URL}/auth/eula/accept").mock(return_value=_acceptance_response())
     token_route = respx.post(f"{API_URL}/auth/tokens").mock(return_value=_token_response())
     output: list[str] = []
+
     class FailingRevealStream(FakeTerminalStream):
         def write(self, value: str) -> int:
             if failure == "write":

@@ -20,8 +20,12 @@ def _start_login(client: TestClient) -> str:
 
 def _mock_github() -> respx.MockRouter:
     router = respx.mock(assert_all_called=False)
-    router.post(GITHUB_TOKEN_URL).mock(return_value=Response(200, json={"access_token": "github-secret"}))
-    router.get(GITHUB_USER_API).mock(return_value=Response(200, json={"id": 42, "login": "octocat"}))
+    router.post(GITHUB_TOKEN_URL).mock(
+        return_value=Response(200, json={"access_token": "github-secret"})
+    )
+    router.get(GITHUB_USER_API).mock(
+        return_value=Response(200, json={"id": 42, "login": "octocat"})
+    )
     return router
 
 
@@ -31,7 +35,9 @@ def test_eula_requires_valid_onboarding_credential():
     assert response.status_code == 401
 
 
-def test_eula_version_mismatch_preserves_grant(auth_db_session: Session, seeded_onboarding_grant: AuthGrant):
+def test_eula_version_mismatch_preserves_grant(
+    auth_db_session: Session, seeded_onboarding_grant: AuthGrant
+):
     raw = "fixture-onboarding-grant"
     with TestClient(app, base_url="http://localhost") as client:
         response = client.post(
@@ -72,12 +78,18 @@ def test_explicit_eula_acceptance_creates_license_events_and_issuance_grant(
     assert body["issuance_credential"]
     auth_db_session.refresh(seeded_onboarding_grant)
     assert seeded_onboarding_grant.consumed_at is not None
-    grants = auth_db_session.scalars(select(AuthGrant).where(AuthGrant.user_id == seeded_user.id)).all()
+    grants = auth_db_session.scalars(
+        select(AuthGrant).where(AuthGrant.user_id == seeded_user.id)
+    ).all()
     assert {grant.purpose for grant in grants} == {"onboarding", "token_issuance"}
     assert body["issuance_credential"] not in {grant.credential_hash for grant in grants}
-    events = auth_db_session.scalars(select(LifecycleEvent).where(LifecycleEvent.user_id == seeded_user.id)).all()
+    events = auth_db_session.scalars(
+        select(LifecycleEvent).where(LifecycleEvent.user_id == seeded_user.id)
+    ).all()
     assert {event.event_type for event in events} == {"eula_accepted", "demo_license_assigned"}
-    assert auth_db_session.scalar(select(License).where(License.user_id == seeded_user.id)) is not None
+    assert (
+        auth_db_session.scalar(select(License).where(License.user_id == seeded_user.id)) is not None
+    )
 
 
 def test_callback_alone_does_not_create_entitlement(auth_db_session: Session):
@@ -97,16 +109,22 @@ def test_callback_provider_failure_preserves_state(auth_db_session: Session):
         state = _start_login(client)
         response = client.get("/auth/callback", params={"code": "code", "state": state})
     assert response.status_code == 502
-    state_row = auth_db_session.scalar(select(OAuthState).where(OAuthState.state_hash == hash_token(state)))
+    state_row = auth_db_session.scalar(
+        select(OAuthState).where(OAuthState.state_hash == hash_token(state))
+    )
     assert state_row is not None
     assert state_row.consumed_at is None
 
 
-def test_expired_onboarding_grant_is_rejected(auth_db_session: Session, seeded_onboarding_grant: AuthGrant):
+def test_expired_onboarding_grant_is_rejected(
+    auth_db_session: Session, seeded_onboarding_grant: AuthGrant
+):
     seeded_onboarding_grant.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     auth_db_session.commit()
     with TestClient(app, base_url="http://localhost") as client:
-        response = client.get("/auth/eula", headers={"Authorization": "Bearer fixture-onboarding-grant"})
+        response = client.get(
+            "/auth/eula", headers={"Authorization": "Bearer fixture-onboarding-grant"}
+        )
     assert response.status_code == 401
 
 
@@ -155,11 +173,14 @@ def test_complete_onboarding_journey_creates_and_expires_owned_token(auth_db_ses
         )
         assert target.status_code == 200
 
-        assert client.get(
-            "/limitations/search",
-            params={"q": "Azure"},
-            headers={"Authorization": f"Bearer {target.json()['token']}"},
-        ).status_code == 200
+        assert (
+            client.get(
+                "/limitations/search",
+                params={"q": "Azure"},
+                headers={"Authorization": f"Bearer {target.json()['token']}"},
+            ).status_code
+            == 200
+        )
         expiration = client.post(
             f"/auth/tokens/{target.json()['token_id']}/expire",
             headers={"Authorization": f"Bearer {actor.json()['token']}"},
@@ -167,7 +188,10 @@ def test_complete_onboarding_journey_creates_and_expires_owned_token(auth_db_ses
 
     assert expiration.status_code == 200
     with TestClient(app, base_url="http://localhost") as client:
-        assert client.get(
-            "/auth/probe",
-            headers={"Authorization": f"Bearer {target.json()['token']}"},
-        ).status_code == 401
+        assert (
+            client.get(
+                "/auth/probe",
+                headers={"Authorization": f"Bearer {target.json()['token']}"},
+            ).status_code
+            == 401
+        )

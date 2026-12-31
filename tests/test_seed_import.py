@@ -32,7 +32,9 @@ def test_import_retains_csv_rows_provenance_and_verification(clean_test_database
 
     with Session(clean_test_database) as session:
         source_count, limitation_count = import_seed(SEED_CSV, session)
-        limitations = session.scalars(select(Limitation).options(joinedload(Limitation.source))).all()
+        limitations = session.scalars(
+            select(Limitation).options(joinedload(Limitation.source))
+        ).all()
 
     assert limitation_count == len(expected_records)
     assert source_count == len({record.source_url for record in expected_records})

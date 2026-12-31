@@ -29,7 +29,9 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     connection = config.attributes.get("connection")
     if connection is not None:
-        context.configure(connection=connection, target_metadata=target_metadata, poolclass=pool.NullPool)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, poolclass=pool.NullPool
+        )
 
         with context.begin_transaction():
             context.run_migrations()
@@ -38,7 +40,9 @@ def run_migrations_online() -> None:
     connectable = create_database_engine().execution_options(isolation_level="AUTOCOMMIT")
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, poolclass=pool.NullPool)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, poolclass=pool.NullPool
+        )
 
         with context.begin_transaction():
             context.run_migrations()

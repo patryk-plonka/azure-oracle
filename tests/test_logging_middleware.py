@@ -87,9 +87,7 @@ class TestSuccessPath:
         assert response.status_code == 200
 
         request_records = [
-            record
-            for record in log_records
-            if record.name == "azure_oracle.request"
+            record for record in log_records if record.name == "azure_oracle.request"
         ]
         assert len(request_records) >= 1, "Expected at least one request log record"
         text = _log_text(log_records)
@@ -100,9 +98,7 @@ class TestSuccessPath:
         """GET /auth/probe with valid token → 200; raw token never appears in logs."""
         raw, _ = seeded_token
         with TestClient(app, base_url="http://localhost") as client:
-            response = client.get(
-                "/auth/probe", headers={"Authorization": f"Bearer {raw}"}
-            )
+            response = client.get("/auth/probe", headers={"Authorization": f"Bearer {raw}"})
         assert response.status_code == 200
 
         text = _log_text(log_records)
@@ -151,9 +147,7 @@ def test_request_logged_on_403(
     auth_db_session.commit()
 
     with TestClient(app, base_url="http://localhost") as client:
-        response = client.get(
-            "/auth/probe", headers={"Authorization": f"Bearer {raw}"}
-        )
+        response = client.get("/auth/probe", headers={"Authorization": f"Bearer {raw}"})
     assert response.status_code == 403
 
     text = _log_text(log_records)
@@ -165,16 +159,12 @@ def test_request_logged_on_403(
 
 def test_500_logs_scrubbed_traceback_no_secret(log_records, raising_route):
     """Unhandled exception → 500; scrubbed traceback logged, no secret leaked."""
-    with TestClient(
-        app, base_url="http://localhost", raise_server_exceptions=False
-    ) as client:
+    with TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client:
         response = client.get(raising_route)
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal Server Error"}
 
-    error_records = [
-        record for record in log_records if record.name == "azure_oracle.error"
-    ]
+    error_records = [record for record in log_records if record.name == "azure_oracle.error"]
     assert len(error_records) >= 1, "Expected at least one error log record"
     error_msg = error_records[0].getMessage()
     assert "RuntimeError" in error_msg
@@ -186,9 +176,7 @@ def test_500_logs_scrubbed_traceback_no_secret(log_records, raising_route):
 
 def test_500_no_uvicorn_traceback(log_records, raising_route):
     """Unhandled exception → no uvicorn.error traceback (SuppressUvicornTracebackFilter)."""
-    with TestClient(
-        app, base_url="http://localhost", raise_server_exceptions=False
-    ) as client:
+    with TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client:
         response = client.get(raising_route)
     assert response.status_code == 500
 
@@ -204,12 +192,8 @@ def test_500_no_uvicorn_traceback(log_records, raising_route):
 
 def test_raw_token_not_in_error_body(log_records, raising_route):
     """500 response body never contains the raw token, even when sent as Auth header."""
-    with TestClient(
-        app, base_url="http://localhost", raise_server_exceptions=False
-    ) as client:
-        response = client.get(
-            raising_route, headers={"Authorization": f"Bearer {RAW_TOKEN}"}
-        )
+    with TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client:
+        response = client.get(raising_route, headers={"Authorization": f"Bearer {RAW_TOKEN}"})
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal Server Error"}
     assert RAW_TOKEN not in response.text
@@ -219,7 +203,7 @@ def test_raw_token_not_in_error_body(log_records, raising_route):
 def test_uvicorn_access_filter_suppresses_callback_query_state(log_records):
     state = "oauth-state-must-not-be-logged"
     access_logger = logging.getLogger("uvicorn.access")
-    access_logger.info('GET /auth/callback?state=%s 200', state)
+    access_logger.info("GET /auth/callback?state=%s 200", state)
     assert state not in _log_text(log_records)
     assert not SuppressUvicornAccessLogFilter().filter(
         logging.LogRecord("uvicorn.access", logging.INFO, __file__, 0, "message", (), None)
@@ -229,9 +213,10 @@ def test_uvicorn_access_filter_suppresses_callback_query_state(log_records):
 def test_onboarding_credentials_and_raw_token_stay_out_of_logs_and_errors(
     auth_db_session, log_records, raising_route
 ):
-    with TestClient(
-        app, base_url="http://localhost", raise_server_exceptions=False
-    ) as client, respx.mock() as router:
+    with (
+        TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client,
+        respx.mock() as router,
+    ):
         router.post(GITHUB_TOKEN_URL).mock(
             return_value=Response(200, json={"access_token": "github-access-token"})
         )
@@ -240,9 +225,7 @@ def test_onboarding_credentials_and_raw_token_stay_out_of_logs_and_errors(
         )
         login = client.get("/auth/login", follow_redirects=False)
         state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
-        callback = client.get(
-            "/auth/callback", params={"code": "provider-code", "state": state}
-        )
+        callback = client.get("/auth/callback", params={"code": "provider-code", "state": state})
         onboarding_credential = callback.json()["onboarding_credential"]
         acceptance = client.post(
             "/auth/eula/accept",

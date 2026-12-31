@@ -9,11 +9,12 @@ It is never required for the PostgreSQL test suite.
 ```powershell
 $env:DATABASE_URL = "postgresql://..."
 uv run alembic upgrade head
-uv run python seed.py concept/azure_limitations_db.csv
 ```
 
-The seed command reports only source and limitation counts. It is repeatable and
-does not run during application startup or deployment.
+> **Deprecated:** `seed.py` (the one-off manual CSV import of
+> `concept/azure_limitations_db.csv`) is deprecated and no longer supported.
+> Limitation data will be maintained by the refresh workflow described in
+> `context/foundation/prd.md` (PRD v2).
 
 ## Tests
 
@@ -26,8 +27,11 @@ environment before running the same checks as pull request CI.
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
 uv run ruff check .
+uv run ruff format --check .
 uv run mypy .
 uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+uv export --locked --no-hashes --format requirements-txt --no-emit-project --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ```
 
 Coverage measures application modules with line and branch coverage; tests,
@@ -42,7 +46,8 @@ Every push to `main` runs the canonical Ruff, mypy, and PostgreSQL-backed
 coverage workflow for the triggering full Git SHA. After those checks pass,
 `.github/workflows/deploy-production.yml` creates one serialized,
 non-canceling Railway production deployment, verifies its exact runtime SHA,
-and checks process liveness.
+and checks process liveness. Only one release waits at a time: a newer push
+replaces a release that has not started yet and includes its commits.
 
 `GET /version` is public and returns only `{"git_sha": "<value>"}` with
 `Cache-Control: no-store`. A normal local checkout has no generated
@@ -161,8 +166,8 @@ changed outside this rollout, remove any AI requirement separately; this
 workflow is advisory and must not be required by this change. A marked bot
 comment may be removed manually without editing human or unmarked comments.
 
-Railway receives only `DATABASE_URL`; do not configure `TEST_DATABASE_URL` as a
-Railway production variable.
+Of the two database variables, Railway receives only `DATABASE_URL`; do not
+configure `TEST_DATABASE_URL` as a Railway production variable.
 
 ## Developer Onboarding
 
@@ -295,6 +300,37 @@ replaying a potentially consumed state-changing request:
 	license.
 - `azlimits_upstream_unavailable` — retry after the AzLimits API is available.
 
+## Azure Limitations Skill
+
+Once the MCP tool is configured, coding agents load the `azlimits` skill
+automatically when they generate, modify, review, or approve production Azure
+architecture or infrastructure-as-code. The skill directs the agent to search
+limitations per service before the design is finalized, to keep each record's
+source provenance intact, and to treat an empty result or a tool failure as
+inconclusive rather than as approval.
+
+The skill is maintained once, at `.agents/skills/azlimits/SKILL.md`. Every
+client path is a repository-relative symlink to that same directory:
+
+- `.github/skills/azlimits` — GitHub Copilot
+- `.codex/skills/azlimits` — Codex
+- `.claude/skills/azlimits` — Claude
+
+Edit only the canonical file. The aliases are symlinks, not copies, so a change
+made through any path lands in the same file, and
+`tests/test_azlimits_skill.py` fails if an alias becomes a copy, a broken link,
+or resolves somewhere else.
+
+The checkout must preserve real symlinks. On Windows that needs
+`core.symlinks=true` together with Developer Mode or the
+SeCreateSymbolicLinkPrivilege. If an alias materializes as an ordinary file
+containing a path, re-enable symlinks and re-check out that path instead of
+replacing it with a copied directory.
+
+The skill is for production use after onboarding and MCP configuration are
+complete; see [MCP Tool Setup](#mcp-tool-setup). It carries no setup, token, or
+repository-development instructions, and it never asks a user for a token.
+
 ## Verification
 
 Use a disposable PostgreSQL database for `TEST_DATABASE_URL`, distinct from
@@ -304,6 +340,9 @@ Use a disposable PostgreSQL database for `TEST_DATABASE_URL`, distinct from
 $env:TEST_DATABASE_URL = "postgresql://..."
 uv sync --locked --group dev
 uv run ruff check .
+uv run ruff format --check .
 uv run mypy .
 uv run pytest tests/ -v --cov --cov-branch --cov-report=term-missing
+uv export --locked --no-hashes --format requirements-txt --no-emit-project --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ```

@@ -3,7 +3,7 @@ project: "AzLimits"
 version: 2
 status: draft
 created: 2026-12-06
-updated: 2026-12-09
+updated: 2027-01-01
 prd_version: 2
 main_goal: low-complexity
 top_blocker: capacity
@@ -29,7 +29,7 @@ AzLimits already serves source-backed Azure limitation records to AI agents (MCP
 |---|---|---|---|---|---|
 | S-01 | refresh-run-guard | operator can start the refresh workflow as an independent application; every run is recorded, and a run inside the configured interval is skipped with a message | — | US-01, FR-001, FR-002, FR-003 | done |
 | S-02 | refresh-source-list | operator can maintain the source list in the database, seeded from the POC report and the existing records' source URLs | — | FR-004 | done |
-| S-03 | classify-one-source | operator can run the workflow with the coding-agent option against one source and see its extracted, classified, and rejected findings | S-01, S-02 | US-01, FR-001, FR-005, FR-006, FR-007, FR-009 | proposed |
+| S-03 | classify-one-source | operator can run the workflow with the coding-agent option against one source and see its extracted, classified, and rejected findings | S-01, S-02 | US-01, FR-001, FR-005, FR-006, FR-007, FR-009 | done |
 | S-04 | apply-one-source-refresh | operator can refresh one source end-to-end: validated findings are applied, the run is recorded, and the full run summary is shown | S-03 | US-01, FR-008, FR-009, FR-012 | proposed |
 | S-05 | refresh-all-poc-sources | operator can refresh all 10 POC-report sources in one workflow run | S-04 | FR-010 | proposed |
 | S-06 | hosted-llm-classifier | operator can run the same workflow with a hosted LLM API provider instead of the coding-agent session | S-03 | FR-011 | proposed |
@@ -113,7 +113,7 @@ No foundations. Every layer this change needs is either already present (see Bas
   - How the workflow drives the operator's coding-agent session (a headless invocation behind the classifier interface vs an interactive hand-off). — Owner: user. Block: no.
   - Which source page is the first one-page target. — Owner: user. Block: no.
 - **Risk:** This is where the LLM's output quality shows up. Keeping it read-only lets extraction quality be judged before any record can change or be deleted.
-- **Status:** proposed
+- **Status:** done
 
 ### S-04: Operator refreshes one source end-to-end
 
@@ -208,3 +208,4 @@ IDs below refer to `context/foundation/archive/2026-12-06-roadmap.md`, not to th
 
 - **S-01: operator can start the refresh workflow as an independent application (separate from the API, with a switch for the LLM backend); every run is recorded in the database, and a run started before the configured interval (default 24h) is skipped with a message stating the last run and the next allowed time.** — Archived 2026-12-09 → `context/archive/2026-12-07-refresh-run-guard/`. Lesson: —.
 - **S-02: operator can maintain the suggested sources as a list in the database, seeded from the 10 sources in the POC report §6 and from the source URLs of existing records.** — Archived 2026-12-09 → `context/archive/2026-12-09-refresh-source-list/`. Lesson: —.
+- **S-03: operator can run the workflow with the coding-agent option against one source from the list and see its extracted and classified findings, plus the rejected ones with reasons (missing provenance, or a quote that is not on the fetched page). Nothing is applied yet.** — Archived 2027-01-01 → `context/archive/2026-12-09-classify-one-source/`. Lesson: —.

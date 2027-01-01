@@ -1,9 +1,9 @@
 ---
 change_id: classify-one-source
 title: operator can run the workflow with the coding-agent option against one source and see its extracted, classified, and rejected findings
-status: planned
+status: implementing
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2027-01-01
 archived_at: null
 ---
 

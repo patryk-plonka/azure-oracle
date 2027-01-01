@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session
 
 from database import DatabaseConfigurationError
 from refresh import cli
+from refresh.findings import Finding
 from refresh.models import RefreshSource
 from refresh.run_guard import GuardDecision
 from refresh.settings import RunSettings
 from refresh.sources import SeedResult
 from refresh.summary import RejectedFinding, RunSummary, render_summary
 from refresh.workflow import RunOutcome
+from tests.refresh_fakes import PAGE_URL, QUOTE, finding_payload
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SECRET_URL = "postgresql://user:s3cret@host/db"
@@ -187,6 +189,53 @@ def test_render_summary_lists_rejections() -> None:
     assert "rejected:  2" in text
     assert "    - missing quote (https://learn.microsoft.com/x)" in text
     assert "    - missing confidence" in text
+
+
+def test_render_summary_without_a_source_is_unchanged() -> None:
+    assert render_summary(RunSummary.empty()) == (
+        "Run summary:\n"
+        "  added:     0\n"
+        "  changed:   0\n"
+        "  unchanged: 0\n"
+        "  deleted:   0\n"
+        "  rejected:  0"
+    )
+
+
+def test_render_summary_lists_source_and_accepted_findings() -> None:
+    hostile = finding_payload(
+        service="\x1b]0;pwned\x07Azure\nFirewall\x9b31m", quote=f"\x1b[2J{QUOTE}\n{'x' * 100}"
+    )
+    summary = RunSummary(
+        sources=[PAGE_URL],
+        findings=[Finding.model_validate(p) for p in (finding_payload(), hostile)],
+        rejected=[RejectedFinding(reason="finding 3: missing quote", source_url=PAGE_URL)],
+    )
+
+    text = render_summary(summary)
+
+    assert all(line.isprintable() for line in text.splitlines())
+    assert text.splitlines() == [
+        "Run summary:",
+        f"  source:    {PAGE_URL}",
+        "  accepted:  2 (not applied: classification preview)",
+        f'    + Azure Firewall | known_issue | behavior | high | "{QUOTE}"',
+        f'    + Azure Firewall31m | known_issue | behavior | high | "{QUOTE} {"x" * 39}…"',
+        "  added:     0",
+        "  changed:   0",
+        "  unchanged: 0",
+        "  deleted:   0",
+        "  rejected:  1",
+        f"    - finding 3: missing quote ({PAGE_URL})",
+    ]
+    # Stored values are not altered, and the stored summary round-trips.
+    assert summary.findings[1].quote.startswith("\x1b[2J")
+    assert RunSummary.model_validate_json(summary.model_dump_json()) == summary
+
+
+def test_render_summary_reports_a_source_without_findings() -> None:
+    text = render_summary(RunSummary(sources=[PAGE_URL]))
+    assert "  accepted:  0 (not applied: classification preview)" in text
 
 
 def test_python_m_refresh_help_lists_both_flags() -> None:

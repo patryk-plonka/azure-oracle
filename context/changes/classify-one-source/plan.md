@@ -439,13 +439,13 @@ There is no schema change and no Alembic revision. `RunSummary` gains defaulted 
 
 #### Automated
 
-- [x] 3.1 ruff check, ruff format --check and mypy pass
-- [x] 3.2 tests/test_refresh_classify_run.py passes
-- [x] 3.3 CLI unit tests pass (pre-flight exit codes, rendering, no message echo, sources commands unaffected)
-- [x] 3.4 tests/test_refresh_sources.py passes for get_source (seeded, #fragment variant, unlisted, no writes)
-- [x] 3.5 PostgreSQL run tests pass (succeeded row with round-tripped summary; sources/limitations unchanged; write boundary refresh_runs only; failed fetch records class name)
-- [x] 3.6 `python -m refresh --help` lists --source-url
-- [x] 3.7 Full AGENTS.md CI command set passes (coverage ≥ 88, alembic check with no new revision, pip-audit with no new dependencies)
+- [x] 3.1 ruff check, ruff format --check and mypy pass — d931fb5
+- [x] 3.2 tests/test_refresh_classify_run.py passes — d931fb5
+- [x] 3.3 CLI unit tests pass (pre-flight exit codes, rendering, no message echo, sources commands unaffected) — d931fb5
+- [x] 3.4 tests/test_refresh_sources.py passes for get_source (seeded, #fragment variant, unlisted, no writes) — d931fb5
+- [x] 3.5 PostgreSQL run tests pass (succeeded row with round-tripped summary; sources/limitations unchanged; write boundary refresh_runs only; failed fetch records class name) — d931fb5
+- [x] 3.6 `python -m refresh --help` lists --source-url — d931fb5
+- [x] 3.7 Full AGENTS.md CI command set passes (coverage ≥ 88, alembic check with no new revision, pip-audit with no new dependencies) — d931fb5
 
 #### Manual
 

@@ -421,19 +421,19 @@ There is no schema change and no Alembic revision. `RunSummary` gains defaulted 
 
 #### Automated
 
-- [x] 1.1 ruff check, ruff format --check and mypy pass
-- [x] 1.2 tests/test_refresh_findings.py passes (enums match seed, Finding strictness, JSON schema)
-- [x] 1.3 tests/test_refresh_validation.py passes (quote check, rejection rules 1–5, no input leakage)
-- [x] 1.4 tests/test_refresh_cli.py and tests/test_refresh_boundary.py pass with the summary render extension
+- [x] 1.1 ruff check, ruff format --check and mypy pass — 76c14d2
+- [x] 1.2 tests/test_refresh_findings.py passes (enums match seed, Finding strictness, JSON schema) — 76c14d2
+- [x] 1.3 tests/test_refresh_validation.py passes (quote check, rejection rules 1–5, no input leakage) — 76c14d2
+- [x] 1.4 tests/test_refresh_cli.py and tests/test_refresh_boundary.py pass with the summary render extension — 76c14d2
 
 ### Phase 2: Page fetcher and Claude Code classifier backend
 
 #### Automated
 
-- [ ] 2.1 ruff check, ruff format --check and mypy pass
-- [ ] 2.2 tests/test_refresh_fetch.py passes (respx-mocked fetch, text extraction, limits, redirects)
-- [ ] 2.3 tests/test_refresh_claude_code.py passes (fake runner: argv, stdin, env/cwd isolation, envelope, failures)
-- [ ] 2.4 tests/test_refresh_boundary.py passes for the new modules
+- [x] 2.1 ruff check, ruff format --check and mypy pass
+- [x] 2.2 tests/test_refresh_fetch.py passes (respx-mocked fetch, text extraction, limits, redirects)
+- [x] 2.3 tests/test_refresh_claude_code.py passes (fake runner: argv, stdin, env/cwd isolation, envelope, failures)
+- [x] 2.4 tests/test_refresh_boundary.py passes for the new modules
 
 ### Phase 3: Run body, CLI wiring and documentation
 

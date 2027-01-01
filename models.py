@@ -9,10 +9,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -84,6 +86,13 @@ class User(Base):
 
 class License(Base):
     __tablename__ = "licenses"
+    # Declared to match migration 20260806_01 (one active license per user), so
+    # autogenerate and `alembic check` see no drift. No migration needed.
+    __table_args__ = (
+        Index(
+            "uq_licenses_active_user", "user_id", unique=True, postgresql_where=text("is_active")
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)

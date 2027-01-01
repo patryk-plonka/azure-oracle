@@ -16,6 +16,105 @@ uv run alembic upgrade head
 > Limitation data will be maintained by the refresh workflow described in
 > `context/foundation/prd.md` (PRD v2).
 
+## Refresh Workflow
+
+The limitation-data refresh workflow (PRD v2) is an independent, operator-run
+application in the `refresh/` package. It never imports the API and writes only
+limitation data plus its own `refresh_runs` and `refresh_sources` tables. Apply migrations first
+(`uv run alembic upgrade head`), then, with `DATABASE_URL` set:
+
+```powershell
+uv run python -m refresh sources seed   # once: fill the source list
+uv run python -m refresh --llm-backend claude-code --min-interval-hours 0 --source-url "https://learn.microsoft.com/en-us/troubleshoot/azure/firewall/firewall-known-issues"
+```
+
+A run is a **classification preview** for now. It fetches the one source you name, has
+Claude Code extract and classify the limitations on it, checks every finding, and prints
+the accepted findings and the rejected ones with reasons. It applies nothing: `sources`
+and `limitations` never change. Start with the Azure Firewall known-issues page above, a
+short page that is mostly tables.
+
+> A preview counts as a `succeeded` run, so every run started in the 24h after it is
+> skipped unless that later run passes `--min-interval-hours 0` itself. This will also
+> hold for the first run that applies findings.
+
+- `--source-url <url>`: the source to fetch and classify, one per run. It is required and
+  must be in the source list (see below); a `#fragment` is dropped.
+- `--llm-backend {claude-code}`: LLM backend for extraction and classification
+  (default `claude-code`; hosted providers come later).
+- `--min-interval-hours <hours>`: minimum time between runs. Precedence:
+  this flag, then `REFRESH_MIN_INTERVAL_HOURS`, then `24`. `0` disables the guard;
+  values must be finite, non-negative and at most 8760.
+- Every start is recorded in `refresh_runs`. Only `running` and `succeeded` runs
+  count for the guard; a start inside the interval is recorded as `skipped` and prints
+  `Skipped: last run started at <ISO UTC>; next run allowed at <ISO UTC>.`
+- A `running` run older than 6h is treated as abandoned (process killed) and marked
+  `failed` (`AbandonedRun`) at the next start; failed runs never block a re-run.
+- Exit codes: `0` completed or skipped, `1` run failed, source not in the list or
+  database unavailable, `2` usage or configuration error, including a missing or invalid
+  `--source-url`, a missing Claude Code CLI and unusable proxy or certificate settings. A
+  failed run shows only an exception class name, never the database URL or an error message.
+- These problems stop the command before a run is recorded:
+  - `A run needs --source-url (…)`
+  - `Invalid source: …` (for example, not `https`)
+  - `Claude Code CLI not found (install it or set REFRESH_CLAUDE_BIN).`
+  - `Not in the source list: <url>.`
+
+### How a source is classified
+
+- **Fetch:** one `https` request. The run fails, rather than classifying part of a page,
+  on any answer but HTTP 200, a redirect to another host or through `http`, an unsupported
+  content type, a page that is cut off, or one over 5 MB or 400,000 characters of text.
+  Footnote numbers are kept apart from values (`800 [2]`), and an icon in a table is
+  written as its description or file name (`yes-icon`).
+- **Classify:** the `claude-code` backend runs your installed and logged-in Claude Code
+  CLI headless (`claude -p`) and can take several minutes. The page is untrusted, so the
+  session has no tools and no MCP servers, ignores your personal customizations
+  (`--safe-mode`), never expands `@file` mentions on the page into local files, and works
+  in an empty temporary directory. `DATABASE_URL` and the other application secrets are
+  removed from its environment. A CLI version without these flags fails the run.
+- **Check:** a finding is rejected if a provenance field is missing, a value is not
+  allowed or too long, its `source_url` is not the fetched page, the classifier did not
+  mark it `verified`, it claims `high` confidence for a GitHub issue, its quote is under 15
+  characters or not on the page, or it repeats an earlier finding. A quote that starts or
+  ends inside a word or number, or right after a "not", does not count.
+
+Only the quote is checked against the page. The line under each accepted finding shows the
+classifier's own words (`details`, `workaround` and so on), shortened to 100 characters per
+field; the full text is in `refresh_runs.summary_json`.
+
+Set `REFRESH_CLAUDE_BIN` to the full path of the CLI if `claude` is not on `PATH`.
+
+### Source list
+
+`refresh_sources` is the crawl list: the pages the workflow may fetch. A run reads it to
+check its `--source-url`. Each entry has a URL, title, source type
+(`learn_docs`, `learn_troubleshoot`, `github_docs_repo`, `github_repo_issue`) and an
+origin. Maintain it with `sources` subcommands; they never start a run, never write
+`refresh_runs`, and ignore `REFRESH_MIN_INTERVAL_HOURS`.
+
+```powershell
+uv run python -m refresh sources seed
+uv run python -m refresh sources list
+uv run python -m refresh sources add "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans" --title "App Service plans" --source-type learn_docs
+uv run python -m refresh sources remove "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans"
+```
+
+- `seed` adds the 15 POC report sources (origin `poc_report`; §6 items 1–9 plus the
+  six GitHub issues item 10 names), then every URL in `sources` that is not listed yet
+  (origin `existing_record`). It is idempotent and never changes or deletes an
+  existing entry, so operator edits survive a re-seed. It only reads `sources`.
+  `sources` rows with a non-https URL, an unknown type or a blank title are skipped
+  and reported.
+- `add` creates an entry with origin `operator`. URLs must be `https` with a host;
+  surrounding whitespace and a `#fragment` are dropped, the scheme is lowercased and an
+  empty `?` is dropped; nothing else is rewritten. URLs with credentials are rejected.
+  An already-listed URL prints `Already listed: <url>.` and changes nothing.
+- `remove` deletes the entry only. Its existing limitation records stay in place;
+  whether they go is decided by the refresh reconcile step, not by this command.
+- Exit codes: `0` success, `1` URL not in the list (`remove`) or database
+  unavailable, `2` invalid input (`Invalid source: …`) or usage error.
+
 ## Tests
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL database distinct from the

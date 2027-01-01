@@ -12,7 +12,7 @@ Azure Oracle (AzLimits) is a Python 3.12 FastAPI scaffold for a source-backed Az
 ## Project Structure
 
 - `main.py` is the current executable entry point; keep application code in the repository root until a package layout is introduced deliberately.
-- `concept.md` and `concept/` contain product research and the seed Azure-limitation material. Preserve source and verification metadata when evolving that dataset.
+- `concept/` contains the seed Azure-limitation dataset. Preserve source and verification metadata when evolving that dataset.
 - `context/foundation/` is the project handoff: consult `archive/2026-12-06-prd.md` (PRD v1) for the MVP requirements and guardrails, `prd.md` (PRD v2) for the active refresh-workflow change, and `tech-stack.md` for the chosen tooling and deployment direction.
 - `context/archive/` is immutable. Do not edit archived material; create a new change instead.
 
@@ -62,6 +62,7 @@ Run the same checks as pull request CI (`.github/workflows/pr-quality.yml`):
 
 ```bash
 uv sync --locked --group dev
+DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head && DATABASE_URL="$TEST_DATABASE_URL" uv run alembic check  # disposable DB only
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
@@ -81,3 +82,8 @@ uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 ## Commits
 
 Use Conventional Commits, as the history does: `type(scope): subject` with types `feat`, `fix`, `chore`, `docs`, `test` (e.g. `docs(skill): record implementation review and triage`). Keep subjects concise and imperative. Before opening a pull request, run the CI checks above.
+### Branches and `main`
+
+- Never commit directly to `main` or push to it. Work on a branch (`git checkout -b <type>/<topic>`) and merge through a pull request.
+- Why: `main` has no GitHub branch protection, so nothing enforces this rule except this instruction. The PR-only gates (the `alembic check` schema-drift step in `pr-quality.yml` and the advisory AI review) run only on pull requests. A direct push to `main` also starts a production deploy (`deploy-production.yml`) without them.
+- If you find yourself on `main` with changes, create a branch before committing. Do not use `git push origin main`, force pushes, or `--no-verify` to get around this.

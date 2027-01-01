@@ -114,7 +114,7 @@
   - Tradeoff: Needs facts only the operator and Railway have.
   - Confidence: HIGH — the gap itself is verifiable.
   - Blind spot: The checks may well have been done and simply not written down.
-- **Decision**: NOT APPLIED — needs facts only the operator and Railway have
+- **Decision**: WAIVED by the owner on 2026-12-31 — no evidence was recorded (triage had left it NOT APPLIED)
 - **Follow-up**: follow-ups/review-fixes.md
 
 ### F7 — Some malformed inputs crash the verifier and leave no evidence

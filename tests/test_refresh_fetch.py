@@ -94,26 +94,77 @@ def test_html_to_text_keeps_main_content_with_one_line_per_block_and_row() -> No
     ("html", "expected"),
     [
         ("<head><title>T</title></head><body><nav>N</nav><p>Body</p></body>", "Body"),
-        ("<p>No body</p><p>element</p>", "No body\nelement"),
         ("<main></main><body><p>Not main</p></body>", ""),
         ("<main><p>One</main><p>Outside</p>", "One"),
-        ("<main>a<br/>b<hr>c &lt;d&gt; &#8211; e</main>", "a\nbc <d> – e"),
-        ("<main>trailing text", "trailing text"),
+        ("<main>a<br/>b<hr>c &lt;d&gt; &#8211; e</main>", "a\nb\nc <d> – e"),
         ("<main><header><nav>menu</header><p>Kept</p></main>", "Kept"),
+        ("<main>A<footer>f</footer><noscript>n</noscript><template>t</template></main>", "A"),
+        (
+            "<main><details><summary>More</summary>Not supported</details></main>",
+            "More\nNot supported",
+        ),
+        ("<main><blockquote>Note</blockquote>After</main><footer><nav>open", "Note\nAfter"),
         ("<main><p>Kept</p></nav></td></table></pre><p>too</p></main>", "Kept\ntoo"),
     ],
     ids=[
         "body-without-main",
-        "no-body",
         "empty-main",
         "subtree-only",
         "inline-and-entities",
-        "unclosed-main",
-        "unclosed-nav",
+        "unclosed-nav-in-header",
+        "dropped-inside-main",
+        "summary",
+        "open-elements-after-main",
         "stray-end-tags",
     ],
 )
 def test_html_to_text_scoping(html: str, expected: str) -> None:
+    assert html_to_text(html) == expected
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<html><head><title>Known issues</title><meta",
+        "<p>No body element</p>",
+        "<body><p>Cut off",
+        "<body><main><p>First</p><p>Cut off",
+        "<main><section><header>T</section><p>Hidden by the open header</p></main>",
+        "<main><div><nav>menu</div><p>Hidden by the open nav</p></main>",
+    ],
+    ids=["cut-in-head", "no-root", "cut-in-body", "cut-in-main", "open-header", "open-nav"],
+)
+def test_incomplete_page_is_never_read_in_part(html: str) -> None:
+    with pytest.raises(FetchContentError):
+        html_to_text(html)
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<td>Deployments</td><td>800<sup>2</sup></td>", "Deployments | 800 [2]"),
+        ("<td>800<sup><a href='#n'>1</a>, 2</sup> per group</td>", "800 [1, 2] per group"),
+        ("<td><sup>2</sup>If you reach the limit</td>", "[2]If you reach the limit"),
+        ("<td>800</sup></td>", "800"),
+    ],
+    ids=["value", "linked", "footnote-text", "stray-end-tag"],
+)
+def test_footnote_numbers_stay_apart_from_values(html: str, expected: str) -> None:
+    assert html_to_text(f"<main><table><tr>{html}</tr></table></main>") == expected
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        ('<img src="../media/yes-icon.svg?v=2">', "Zones | yes-icon | -"),
+        ('<img src="../media/icon.svg" alt=" Supported ">', "Zones | Supported | -"),
+        ('<img src="data:image/png;base64,AAAA/BB">', "Zones | image | -"),
+        ("<img>", "Zones | image | -"),
+    ],
+    ids=["file-name", "alt", "data-uri", "no-source"],
+)
+def test_an_icon_in_a_table_cell_is_named(image: str, expected: str) -> None:
+    html = f"<main>{image}<table><tr><td>Zones</td><td>{image}</td><td>-</td></tr></table></main>"
     assert html_to_text(html) == expected
 
 
@@ -167,8 +218,12 @@ def test_plain_text_and_markdown_are_kept_as_is(client: httpx.Client, content_ty
     assert page.text == markdown
 
 
-@pytest.mark.parametrize("status", [404, 500, 304])
-def test_non_success_status_fails(client: httpx.Client, status: int) -> None:
+def test_client_gives_up_on_a_silent_server(client: httpx.Client) -> None:
+    assert client.timeout == httpx.Timeout(30.0)
+
+
+@pytest.mark.parametrize("status", [404, 500, 304, 202, 206])
+def test_any_status_but_200_fails(client: httpx.Client, status: int) -> None:
     with pytest.raises(FetchHttpError):
         _fetch(client, httpx.Response(status, headers=HTML, text=LEARN_PAGE))
 
@@ -181,8 +236,9 @@ def test_non_success_status_fails(client: httpx.Client, status: int) -> None:
         httpx.Response(200, headers=HTML, content=b"<main>\xff\xfe</main>"),
         httpx.Response(200, headers=HTML, text="<main><script>render()</script></main>"),
         httpx.Response(200, headers={"content-type": "text/plain"}, text=" \n"),
+        httpx.Response(200, headers=HTML, text=LEARN_PAGE.partition("No mitigation")[0]),
     ],
-    ids=["pdf", "no-content-type", "undecodable", "html-without-text", "blank-text"],
+    ids=["pdf", "no-content-type", "undecodable", "html-without-text", "blank-text", "cut-off"],
 )
 def test_unusable_content_fails(client: httpx.Client, response: httpx.Response) -> None:
     with pytest.raises(FetchContentError):
@@ -238,12 +294,21 @@ def test_same_host_redirect_keeps_the_listed_url(client: httpx.Client) -> None:
         ["http://learn.microsoft.com/final"],
         ["http://learn.microsoft.com/hop", "https://learn.microsoft.com/final"],
         ["https://example.com/final"],
+        ["https://example.com/hop", "https://learn.microsoft.com/final"],
     ],
-    ids=["http-target", "http-hop", "other-host"],
+    ids=["http-target", "http-hop", "other-host", "other-host-and-back"],
 )
-def test_unsafe_redirect_fails(client: httpx.Client, hops: list[str]) -> None:
-    for start, target in zip([URL, *hops], hops, strict=False):
-        respx.get(start).mock(return_value=_redirect(target))
-    respx.get(hops[-1]).mock(return_value=httpx.Response(200, headers=HTML, text=LEARN_PAGE))
+def test_unsafe_redirect_target_is_never_requested(client: httpx.Client, hops: list[str]) -> None:
+    respx.get(URL).mock(return_value=_redirect(hops[0]))
+    later = [respx.get(hop).mock(return_value=_redirect(hops[-1])) for hop in hops]
     with pytest.raises(FetchHttpError):
         fetch_page(client, SOURCE)
+    assert not any(route.called for route in later)
+
+
+@respx.mock
+def test_endless_redirects_fail(client: httpx.Client) -> None:
+    route = respx.get(URL).mock(return_value=_redirect(URL))
+    with pytest.raises(FetchHttpError):
+        fetch_page(client, SOURCE)
+    assert route.call_count == fetch.MAX_REDIRECTS + 1

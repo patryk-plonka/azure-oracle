@@ -7,8 +7,11 @@ from a fetch, so a partial page must never look like a complete one.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from pathlib import PurePosixPath
 
 import httpx
 
@@ -17,6 +20,7 @@ from refresh.findings import PageText
 MAX_RESPONSE_BYTES = 5_000_000
 MAX_PAGE_CHARS = 400_000
 FETCH_TIMEOUT = httpx.Timeout(30.0)
+MAX_REDIRECTS = 10
 USER_AGENT = "azlimits-refresh/0.1"
 
 _HTML = "text/html"
@@ -26,7 +30,9 @@ _DROPPED = frozenset(
 )
 _BLOCKS = frozenset(
     {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "br", "pre", "section"}
-    | {"article", "table", "dd", "dt"}
+    | {"article", "table", "dd", "dt", "dl", "ul", "ol", "hr", "blockquote", "address"}
+    | {"details", "summary", "figure", "figcaption", "caption", "form", "fieldset", "legend"}
+    | {"option"}
 )
 _CELLS = frozenset({"td", "th"})
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -37,11 +43,11 @@ class FetchError(Exception):
 
 
 class FetchHttpError(FetchError):
-    """A non-2xx answer, or a redirect that leaves https or the listed host."""
+    """An answer other than 200, or a redirect that leaves https or the listed host."""
 
 
 class FetchContentError(FetchError):
-    """An unsupported content type, an undecodable body, or a page without text."""
+    """An unsupported content type, an undecodable or cut-off body, or a page without text."""
 
 
 class PageTooLargeError(FetchError):
@@ -63,17 +69,27 @@ class _OpenTableTag:
     cells: int = 0
 
 
-class _TextExtractor(HTMLParser):
-    """Collect the text inside ``root`` (the whole document when None), one line per block."""
+def _image_text(attrs: list[tuple[str, str | None]]) -> str:
+    """Describe an image: its alternative text, else its file name without extension."""
+    values = dict(attrs)
+    source = (values.get("src") or "").partition("?")[0]
+    name = "" if source.startswith("data:") else PurePosixPath(source).stem
+    return (values.get("alt") or "").strip() or name or "image"
 
-    def __init__(self, root: str | None) -> None:
+
+class _TextExtractor(HTMLParser):
+    """Collect the text inside ``root``, one line per block."""
+
+    def __init__(self, root: str) -> None:
         super().__init__(convert_charrefs=True)
         self._root = root
-        self._root_depth = 0 if root else 1
-        self.root_seen = root is None
+        self._root_depth = 0
+        self.root_seen = False
+        self._text_swallowed = False
         self._dropped: list[str] = []
         self._tables: list[_OpenTableTag] = []
         self._pre_depth = 0
+        self._superscript_depth = 0
         self._line: list[str] = []
         self.lines: list[str] = []
 
@@ -84,15 +100,16 @@ class _TextExtractor(HTMLParser):
         elif tag in _DROPPED:
             self._dropped.append(tag)
         elif self._collecting:
-            self._open(tag)
+            self._open(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == self._root:
             self._break()
             self._root_depth = max(0, self._root_depth - 1)
+            # A dropped element that is still open hid everything after it.
+            self._text_swallowed = self._text_swallowed or bool(self._dropped)
         elif tag in _DROPPED:
-            # Also closes dropped elements left open inside this one, so an unclosed <nav>
-            # cannot swallow the rest of the page.
+            # Also closes dropped elements left open inside this one.
             if tag in self._dropped:
                 while self._dropped.pop() != tag:
                     pass
@@ -116,6 +133,11 @@ class _TextExtractor(HTMLParser):
         self._end_line()
 
     @property
+    def complete(self) -> bool:
+        """True when the root was found, was closed, and no unclosed element hid its text."""
+        return self.root_seen and self._root_depth == 0 and not self._text_swallowed
+
+    @property
     def _collecting(self) -> bool:
         return self._root_depth > 0 and not self._dropped
 
@@ -128,10 +150,17 @@ class _TextExtractor(HTMLParser):
         # A table row is always one line, even when a cell contains <pre>.
         return self._pre_depth > 0 and not self._in_cell
 
-    def _open(self, tag: str) -> None:
+    def _open(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _CELLS:
             self._open_cell()
             return
+        if tag == "sup":
+            # A footnote number must not run into the value before it: 800<sup>2</sup> is not 8002.
+            self._line.append(" [")
+            self._superscript_depth += 1
+        elif tag == "img" and self._in_cell:
+            # Support tables mark a cell with nothing but an icon.
+            self._line.append(f" {_image_text(attrs)} ")
         if tag == "tr":
             self._leave_row()
         if tag in _BLOCKS:
@@ -150,6 +179,9 @@ class _TextExtractor(HTMLParser):
             self._break()
         if tag == "pre":
             self._pre_depth = max(0, self._pre_depth - 1)
+        elif tag == "sup" and self._superscript_depth:
+            self._line.append("]")
+            self._superscript_depth -= 1
 
     def _open_cell(self) -> None:
         # </td> and <tr> are optional in HTML.
@@ -188,21 +220,38 @@ class _TextExtractor(HTMLParser):
 
 
 def html_to_text(html: str) -> str:
-    """Return the readable text of ``<main>``, else ``<body>``, else the whole document."""
-    for root in ("main", "body", None):
+    """Return the readable text of ``<main>``, else ``<body>``.
+
+    Raises ``FetchContentError`` when that element is missing or never closes, or when an
+    unclosed element hides part of it: the page was cut off, or would be read only in part.
+    """
+    for root in ("main", "body"):
         extractor = _TextExtractor(root)
         extractor.feed(html)
         extractor.close()
         if extractor.root_seen:
             break
+    if not extractor.complete:
+        raise FetchContentError("The page is incomplete.")
     return "\n".join(extractor.lines)
 
 
-def _check_redirects(response: httpx.Response, listed_url: str) -> None:
-    if any(hop.url.scheme != "https" for hop in (*response.history, response)):
-        raise FetchHttpError("The source redirected through a non-https URL.")
-    if response.url.host != httpx.URL(listed_url).host:
-        raise FetchHttpError("The source redirected to another host.")
+@contextmanager
+def _final_response(client: httpx.Client, listed_url: str) -> Iterator[httpx.Response]:
+    """Follow redirects one by one, so a target that is not allowed is never requested."""
+    request = client.build_request("GET", listed_url)
+    listed_host = request.url.host
+    for _ in range(MAX_REDIRECTS + 1):
+        if request.url.scheme != "https":
+            raise FetchHttpError("The source redirected through a non-https URL.")
+        if request.url.host != listed_host:
+            raise FetchHttpError("The source redirected to another host.")
+        with closing(client.send(request, stream=True, follow_redirects=False)) as response:
+            if response.next_request is None:
+                yield response
+                return
+            request = response.next_request
+    raise FetchHttpError("The source redirected too many times.")
 
 
 def _read_body(response: httpx.Response) -> bytes:
@@ -223,9 +272,9 @@ def _decode(body: bytes, charset: str) -> str:
 
 def fetch_page(client: httpx.Client, source: PageSource) -> PageText:
     """Fetch the source; ``PageText.url`` stays the listed URL even after a redirect."""
-    with client.stream("GET", source.url, follow_redirects=True) as response:
-        _check_redirects(response, source.url)
-        if not response.is_success:
+    with _final_response(client, source.url) as response:
+        # 202 and 206 also count as success, but announce a page that is not (all) there.
+        if response.status_code != httpx.codes.OK:
             raise FetchHttpError(f"The source answered HTTP {response.status_code}.")
         content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
         if content_type != _HTML and content_type not in _TEXT_TYPES:
@@ -242,6 +291,4 @@ def fetch_page(client: httpx.Client, source: PageSource) -> PageText:
 
 def build_http_client() -> httpx.Client:
     """Return the production client; a proxy, if any, comes from the environment."""
-    return httpx.Client(
-        timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True
-    )
+    return httpx.Client(timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT})

@@ -8,12 +8,14 @@ from pydantic import BaseModel, Field
 
 from refresh.findings import Finding
 
-# Same pattern as onboarding_cli (which this package may not import), plus the C1 controls.
+# Same pattern as onboarding_cli (which this package may not import), plus the C1 controls and
+# the bidirectional controls that can make a terminal show text in another order.
 _TERMINAL_CONTROL_RE = re.compile(
     r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))"
-    r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]"
+    r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]"
 )
-_MAX_QUOTE_CHARS = 100
+_MAX_SHOWN_CHARS = 100
+_OPTIONAL_FIELDS = [name for name, field in Finding.model_fields.items() if not field.is_required()]
 
 
 class RejectedFinding(BaseModel):
@@ -41,14 +43,20 @@ def safe_terminal_text(value: str) -> str:
     return " ".join(_TERMINAL_CONTROL_RE.sub("", value).split())
 
 
-def _render_finding(finding: Finding) -> str:
-    quote = safe_terminal_text(finding.quote)
-    if len(quote) > _MAX_QUOTE_CHARS:
-        quote = f"{quote[:_MAX_QUOTE_CHARS]}…"
-    return (
+def _shown(value: str) -> str:
+    text = safe_terminal_text(value)
+    return text if len(text) <= _MAX_SHOWN_CHARS else f"{text[:_MAX_SHOWN_CHARS]}…"
+
+
+def _render_finding(finding: Finding) -> list[str]:
+    """Return the finding's line, and a second one with the text no quote backs, if any."""
+    headline = (
         f"    + {safe_terminal_text(finding.service)} | {finding.support_status} | "
-        f'{finding.limitation_type} | {finding.confidence} | "{quote}"'
+        f'{finding.limitation_type} | {finding.confidence} | "{_shown(finding.quote)}"'
     )
+    values = {name: getattr(finding, name) for name in _OPTIONAL_FIELDS}
+    details = [f"{name}: {_shown(value)}" for name, value in values.items() if value]
+    return [headline, f"      {'; '.join(details)}"] if details else [headline]
 
 
 def render_summary(summary: RunSummary) -> str:
@@ -57,7 +65,8 @@ def render_summary(summary: RunSummary) -> str:
     lines.extend(f"  source:    {url}" for url in summary.sources)
     if summary.sources or summary.findings:
         lines.append(f"  accepted:  {len(summary.findings)} (not applied: classification preview)")
-        lines.extend(_render_finding(finding) for finding in summary.findings)
+        for accepted in summary.findings:
+            lines.extend(_render_finding(accepted))
     lines.extend(
         [
             f"  added:     {summary.added}",

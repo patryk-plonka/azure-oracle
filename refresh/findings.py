@@ -6,10 +6,11 @@ this package may not import; ``tests/test_refresh_findings.py`` keeps the two in
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Annotated, Literal, Protocol, get_args
 
-from pydantic import BaseModel, ConfigDict, JsonValue, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue, StringConstraints
 
 SupportStatus = Literal[
     "deprecated",
@@ -51,14 +52,46 @@ VERIFICATION_STATES: frozenset[str] = frozenset(get_args(VerificationState))
 
 # The String(255) columns of ``limitations`` (models.py).
 _COLUMN_CHARS = 255
+# The longest line on any listed page has 1,154 characters, the longest curated text 210.
+MAX_TEXT_CHARS = 2_000
+# Everything but tab and line breaks. PostgreSQL cannot store NUL at all.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
-_RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-_RequiredColumn = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=_COLUMN_CHARS)
+
+def _reject_control_characters(value: str) -> str:
+    if _CONTROL_RE.search(value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+def _require_visible_text(value: str) -> str:
+    if not any(character.isprintable() and not character.isspace() for character in value):
+        raise ValueError("visible text is required")
+    return value
+
+
+_Clean = AfterValidator(_reject_control_characters)
+_Visible = AfterValidator(_require_visible_text)
+
+_RequiredText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXT_CHARS),
+    _Clean,
+    _Visible,
 ]
-_OptionalText = Annotated[str, StringConstraints(strip_whitespace=True)] | None
+_RequiredColumn = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=_COLUMN_CHARS),
+    _Clean,
+    _Visible,
+]
+_OptionalText = (
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_TEXT_CHARS), _Clean]
+    | None
+)
 _OptionalColumn = (
-    Annotated[str, StringConstraints(strip_whitespace=True, max_length=_COLUMN_CHARS)] | None
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=_COLUMN_CHARS), _Clean]
+    | None
 )
 
 

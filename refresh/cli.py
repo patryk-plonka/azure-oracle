@@ -7,6 +7,7 @@ exception class name only (cf. ``onboarding_cli.OnboardingCliError``).
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -198,7 +199,13 @@ def _run_classification(
                 print(f"Not in the source list: {source_url}.", file=sys.stderr)
                 return EXIT_FAILED
             source = PageSource(entry.url, entry.title, entry.source_type)
-        with build_http_client() as client:
+        try:
+            client = build_http_client()
+        except (httpx.InvalidURL, ImportError, OSError, ValueError) as error:
+            # Proxy and certificate settings; the message can contain proxy credentials.
+            print(f"HTTP client configuration error ({type(error).__name__}).", file=sys.stderr)
+            return EXIT_USAGE
+        with client:
             outcome = run_refresh(
                 session_factory,
                 settings,
@@ -216,6 +223,12 @@ def _run_classification(
     return EXIT_FAILED if outcome.kind == "failed" else EXIT_OK
 
 
+def _escape_unencodable_output() -> None:
+    """Keep a character the console cannot encode from losing the summary of a finished run."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
+
 def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
@@ -223,6 +236,7 @@ def main(
     classifier_builder: ClassifierBuilder = build_classifier,
     fetcher: Fetcher = fetch_page,
 ) -> int:
+    _escape_unencodable_output()
     parser = build_parser()
     try:
         args = parser.parse_args(argv)

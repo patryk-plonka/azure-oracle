@@ -52,8 +52,8 @@ short page that is mostly tables.
   `failed` (`AbandonedRun`) at the next start; failed runs never block a re-run.
 - Exit codes: `0` completed or skipped, `1` run failed, source not in the list or
   database unavailable, `2` usage or configuration error, including a missing or invalid
-  `--source-url` and a missing Claude Code CLI. A failed run shows only an exception
-  class name, never the database URL or an error message.
+  `--source-url`, a missing Claude Code CLI and unusable proxy or certificate settings. A
+  failed run shows only an exception class name, never the database URL or an error message.
 - These problems stop the command before a run is recorded:
   - `A run needs --source-url (…)`
   - `Invalid source: …` (for example, not `https`)
@@ -63,8 +63,10 @@ short page that is mostly tables.
 ### How a source is classified
 
 - **Fetch:** one `https` request. The run fails, rather than classifying part of a page,
-  on an HTTP error, a redirect to another host or through `http`, an unsupported content
-  type, or a page over 5 MB or 400,000 characters of text.
+  on any answer but HTTP 200, a redirect to another host or through `http`, an unsupported
+  content type, a page that is cut off, or one over 5 MB or 400,000 characters of text.
+  Footnote numbers are kept apart from values (`800 [2]`), and an icon in a table is
+  written as its description or file name (`yes-icon`).
 - **Classify:** the `claude-code` backend runs your installed and logged-in Claude Code
   CLI headless (`claude -p`) and can take several minutes. The page is untrusted, so the
   session has no tools and no MCP servers, ignores your personal customizations
@@ -72,9 +74,14 @@ short page that is mostly tables.
   in an empty temporary directory. `DATABASE_URL` and the other application secrets are
   removed from its environment. A CLI version without these flags fails the run.
 - **Check:** a finding is rejected if a provenance field is missing, a value is not
-  allowed, its `source_url` is not the fetched page, the classifier did not mark it
-  `verified`, its quote is under 15 characters or not on the page, or it repeats an
-  earlier finding.
+  allowed or too long, its `source_url` is not the fetched page, the classifier did not
+  mark it `verified`, it claims `high` confidence for a GitHub issue, its quote is under 15
+  characters or not on the page, or it repeats an earlier finding. A quote that starts or
+  ends inside a word or number, or right after a "not", does not count.
+
+Only the quote is checked against the page. The line under each accepted finding shows the
+classifier's own words (`details`, `workaround` and so on), shortened to 100 characters per
+field; the full text is in `refresh_runs.summary_json`.
 
 Set `REFRESH_CLAUDE_BIN` to the full path of the CLI if `claude` is not on `PATH`.
 

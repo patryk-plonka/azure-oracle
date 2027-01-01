@@ -47,11 +47,62 @@ def test_normalize_text_collapses_whitespace_and_keeps_case() -> None:
         ("Not supported in Premium.", "Not supported in Basic.", False),
         ("", "Not supported in Basic.", False),
         (" \n ", "Not supported in Basic.", False),
+        ("It's a non-zonal SKU.", "It\u2019s a non\u2011zonal\u200b SKU.", True),
+        ('The "Basic" SKU', "The \u201cBasic\u201d SKU", True),
     ],
-    ids=["exact", "whitespace", "nbsp", "case", "absent", "empty", "blank"],
+    ids=[
+        "exact",
+        "whitespace",
+        "nbsp",
+        "case",
+        "absent",
+        "empty",
+        "blank",
+        "typographic",
+        "quotation-marks",
+    ],
 )
 def test_quote_appears(quote: str, page_text: str, expected: bool) -> None:
     assert quote_appears(quote, page_text) is expected
+
+
+@pytest.mark.parametrize(
+    ("quote", "page_text"),
+    [
+        ("supported in Basic.", "IPv6 is unsupported in Basic."),
+        ("supported in Basic.", "IPv6 is not supported in Basic."),
+        ("supported in Basic.", "IPv6 isn\u2019t supported in Basic."),
+        ("zonal deployments work.", "Only non-zonal deployments work."),
+        ("longer supported in Basic.", "IPv6 is no longer supported in Basic."),
+        ("IPv6 is support", "IPv6 is supported."),
+        ("Rules per policy: 10", "Rules per policy: 10,000"),
+        ("Rules per policy: 10", "Rules per policy: 10.5"),
+        ("Rules per policy: 10", "Rules per policy: 100"),
+        ("000 rules per policy", "Up to 10,000 rules per policy"),
+        ("Deployments | 8002", "Deployments | 800\u00b2"),
+        ("Deployments | 8002", "Deployments | 800 [2]"),
+    ],
+)
+def test_quote_cut_out_of_a_word_number_or_negation_is_no_evidence(
+    quote: str, page_text: str
+) -> None:
+    assert not quote_appears(quote, page_text)
+
+
+@pytest.mark.parametrize(
+    ("quote", "page_text"),
+    [
+        ("Rules per policy: 10", "Rules per policy: 10, or 20 in Premium."),
+        ("Rules per policy: 10", "Rules per policy: 10."),
+        ("Deployments | 800", "Deployments | 800 [2]"),
+        ("Deployments | 800 [2]", "Deployments | 800\u00b2"),
+        ("supported in Basic.", "IPv6 is unsupported in Basic. IPv4 is supported in Basic."),
+        ("Not supported in Basic.", "Note: Not supported in Basic."),
+        ("- Zones are fixed", "Known issues:- Zones are fixed"),
+    ],
+)
+def test_quote_ending_at_a_real_edge_is_evidence(quote: str, page_text: str) -> None:
+    assert quote_appears(quote, page_text)
 
 
 # ------- Accepting and rejecting findings -------
@@ -69,8 +120,13 @@ def test_no_findings_is_an_empty_result() -> None:
     assert _validate() == ValidationResult(accepted=(), rejected=())
 
 
-def test_source_url_fragment_still_matches_the_page() -> None:
-    assert len(_validate(finding_payload(source_url=f"{PAGE_URL}#zones")).accepted) == 1
+@pytest.mark.parametrize(
+    "source_url",
+    [f"{PAGE_URL}#zones", f"{PAGE_URL}#IGNORE <b>this</b>", PAGE_URL.replace("azure/", "az\nure/")],
+)
+def test_matching_source_url_is_stored_as_the_page_url(source_url: str) -> None:
+    [finding] = _validate(finding_payload(source_url=source_url)).accepted
+    assert finding.source_url == PAGE_URL
 
 
 @pytest.mark.parametrize("field", ["source_url", "quote", "confidence", "verification_state"])
@@ -124,14 +180,41 @@ def test_rule_3_must_be_verified() -> None:
     )
 
 
-def test_rule_4_short_quote_is_not_evidence() -> None:
-    short = QUOTE[: MIN_QUOTE_CHARS - 1]
-    assert len(short) == 14
-    assert quote_appears(short, PAGE.text)
-    assert _reason(finding_payload(quote=short)) == (
-        "finding 1 (Azure Firewall): quote too short to be evidence"
+def test_github_issue_findings_are_medium_confidence_at_most() -> None:
+    issue = replace(PAGE, source_type="github_repo_issue")
+    assert _reason(finding_payload(), issue) == (
+        "finding 1 (Azure Firewall): confidence must be medium for a GitHub issue"
     )
-    assert len(_validate(finding_payload(quote=QUOTE[:MIN_QUOTE_CHARS])).accepted) == 1
+    assert len(_validate(finding_payload(confidence="medium"), page=issue).accepted) == 1
+
+
+def test_rule_4_short_quote_is_not_evidence() -> None:
+    page = replace(PAGE, text="Basic: Not supported. Premium: Isn't supported.")
+    short, long_enough = "Not supported.", "Isn't supported"
+    assert (len(short), len(long_enough)) == (MIN_QUOTE_CHARS - 1, MIN_QUOTE_CHARS)
+    assert quote_appears(short, page.text)
+    for quote in (short, "Not \n  supported."):  # layout does not make a quote longer
+        assert _reason(finding_payload(quote=quote), page) == (
+            "finding 1 (Azure Firewall): quote too short to be evidence"
+        )
+    assert len(_validate(finding_payload(quote=long_enough), page=page).accepted) == 1
+
+
+def test_first_failing_rule_gives_the_reason() -> None:
+    bad: dict[str, Any] = {
+        "source_url": "https://learn.microsoft.com/other",
+        "verification_state": "needs_review",
+        "quote": "Too short",
+    }
+    reasons = []
+    while bad:
+        reasons.append(_reason(finding_payload(**bad)).partition(": ")[2])
+        bad.pop(next(iter(bad)))
+    assert reasons == [
+        "source_url does not match the fetched page",
+        "not verified by the classifier",
+        "quote too short to be evidence",
+    ]
 
 
 def test_rule_4_quote_must_be_on_the_page() -> None:
@@ -192,7 +275,7 @@ def test_reasons_never_contain_model_supplied_input(overrides: dict[str, Any]) -
 def test_service_in_a_reason_is_sanitized_and_truncated() -> None:
     reason = _reason(
         finding_payload(
-            service="\x1b[31mAzure\nFirewall\x1b[0m\x07" + "x" * 100,
+            service="\u202eAzure\nFirewall\u2066" + "x" * 100,
             verification_state="needs_review",
         )
     )

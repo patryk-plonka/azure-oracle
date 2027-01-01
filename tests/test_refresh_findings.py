@@ -9,6 +9,7 @@ import seed
 from refresh.findings import (
     CONFIDENCES,
     LIMITATION_TYPES,
+    MAX_TEXT_CHARS,
     SUPPORT_STATUSES,
     VERIFICATION_STATES,
     Finding,
@@ -100,6 +101,28 @@ def test_column_length_is_enforced(field: str) -> None:
     assert _error_fields(finding_payload(**{field: "x" * 256})) == [(field,)]
 
 
+@pytest.mark.parametrize("field", ["quote", "source_url", *OPTIONAL[:3], "workaround"])
+def test_text_length_is_limited(field: str) -> None:
+    Finding.model_validate(finding_payload(**{field: "x" * MAX_TEXT_CHARS}))
+    too_long = finding_payload(**{field: "x" * (MAX_TEXT_CHARS + 1)})
+    assert _error_fields(too_long) == [(field,)]
+
+
+@pytest.mark.parametrize("field", ["service", "quote", "source_url", *OPTIONAL])
+@pytest.mark.parametrize("character", ["\x00", "\x1b", "\x7f", "\x9b"])
+def test_control_characters_are_rejected(field: str, character: str) -> None:
+    assert _error_fields(finding_payload(**{field: f"a{character}b"})) == [(field,)]
+
+
+def test_tabs_and_line_breaks_are_allowed() -> None:
+    assert Finding.model_validate(finding_payload(details="a\tb\r\nc")).details == "a\tb\r\nc"
+
+
+@pytest.mark.parametrize("field", ["service", "quote", "source_url"])
+def test_invisible_required_text_is_rejected(field: str) -> None:
+    assert _error_fields(finding_payload(**{field: "\u200b\u2060"})) == [(field,)]
+
+
 @pytest.mark.parametrize(("field", "value"), [("quote", 42), ("region", 7), ("feature", ["x"])])
 def test_wrong_type_is_rejected_not_coerced(field: str, value: object) -> None:
     assert _error_fields(finding_payload(**{field: value})) == [(field,)]
@@ -118,6 +141,8 @@ def test_json_schema_requires_provenance_and_lists_the_allowed_values() -> None:
     assert set(PROVENANCE) <= set(item["required"])
     assert not set(OPTIONAL) & set(item["required"])
     assert item["additionalProperties"] is False
+    assert {item["properties"][field]["maxLength"] for field in ("quote", "source_url")} == {2_000}
+    assert item["properties"]["details"]["anyOf"][0]["maxLength"] == 2_000
     for field, values in {
         "support_status": SUPPORT_STATUSES,
         "limitation_type": LIMITATION_TYPES,

@@ -1,5 +1,6 @@
 """Operator CLI: exit codes and output, never echoing secrets."""
 
+import io
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ from refresh.run_guard import GuardDecision
 from refresh.runs import RunStart
 from refresh.settings import LlmBackend, RunSettings
 from refresh.sources import SeedResult
-from refresh.summary import RejectedFinding, RunSummary, render_summary
+from refresh.summary import RejectedFinding, RunSummary, render_summary, safe_terminal_text
 from refresh.workflow import RunBody, RunOutcome
 from tests.conftest import REFRESH_FORBIDDEN_TABLES, WRITE_TARGET
 from tests.refresh_fakes import (
@@ -259,13 +260,22 @@ def test_render_summary_without_a_source_is_unchanged() -> None:
     )
 
 
+def test_safe_terminal_text_leaves_one_printable_line() -> None:
+    hostile = "\x1b]0;pwned\x07Azure\n\x1b[2JFirewall\x9b31m \u202etxt\u2066"
+    assert safe_terminal_text(hostile) == "Azure Firewall31m txt"
+
+
 def test_render_summary_lists_source_and_accepted_findings() -> None:
     hostile = finding_payload(
-        service="\x1b]0;pwned\x07Azure\nFirewall\x9b31m", quote=f"\x1b[2J{QUOTE}\n{'x' * 100}"
+        service="Azure\nFirewall\u202e",
+        quote=f"{QUOTE}\n{'x' * 100}",
+        feature=None,
+        region="",
+        workaround=f"Run\n{'y' * 100}\u202e",
     )
     summary = RunSummary(
         sources=[PAGE_URL],
-        findings=[Finding.model_validate(p) for p in (finding_payload(), hostile)],
+        findings=[Finding.model_validate(p) for p in (finding_payload(details="D"), hostile)],
         rejected=[RejectedFinding(reason="finding 3: missing quote", source_url=PAGE_URL)],
     )
 
@@ -277,7 +287,9 @@ def test_render_summary_lists_source_and_accepted_findings() -> None:
         f"  source:    {PAGE_URL}",
         "  accepted:  2 (not applied: classification preview)",
         f'    + Azure Firewall | known_issue | behavior | high | "{QUOTE}"',
-        f'    + Azure Firewall31m | known_issue | behavior | high | "{QUOTE} {"x" * 39}…"',
+        "      feature: Availability zones; details: D",
+        f'    + Azure Firewall | known_issue | behavior | high | "{QUOTE} {"x" * 39}…"',
+        f"      workaround: Run {'y' * 96}…",
         "  added:     0",
         "  changed:   0",
         "  unchanged: 0",
@@ -286,7 +298,7 @@ def test_render_summary_lists_source_and_accepted_findings() -> None:
         f"    - finding 3: missing quote ({PAGE_URL})",
     ]
     # Stored values are not altered, and the stored summary round-trips.
-    assert summary.findings[1].quote.startswith("\x1b[2J")
+    assert summary.findings[1].quote.endswith("x" * 100)
     assert RunSummary.model_validate_json(summary.model_dump_json()) == summary
 
 
@@ -343,7 +355,9 @@ def test_run_prints_accepted_and_rejected_findings(
         f"  source:    {PAGE_URL}",
         "  accepted:  2 (not applied: classification preview)",
         accepted,
+        "      feature: Availability zones",
         accepted,
+        "      feature: Zone redundancy",
         "  added:     0",
         "  changed:   0",
         "  unchanged: 0",
@@ -422,6 +436,50 @@ def test_unlisted_source_exits_one_without_a_run(
     assert captured.out == ""
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [
+        ("HTTPS_PROXY", "http://user:s3cr#et@proxy:8080", "InvalidURL"),
+        ("HTTPS_PROXY", "socks5://user:s3cr@proxy:1080", "ImportError"),
+        ("SSL_CERT_FILE", "/nonexistent/s3cr.pem", "FileNotFoundError"),
+    ],
+)
+def test_http_client_configuration_error_exits_two_without_a_run(
+    name: str,
+    value: str,
+    error: str,
+    recorded: list[RunSummary | str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("https_proxy", raising=False)
+    monkeypatch.setenv(name, value)
+
+    assert _run() == 2
+
+    captured = capsys.readouterr()
+    assert captured.err == f"HTTP client configuration error ({error}).\n"
+    assert captured.out == ""
+    assert recorded == []
+
+
+def test_output_survives_a_console_that_cannot_encode_it(
+    recorded: list[RunSummary | str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    console = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", console)
+    quote = "Traffic from spoke \u2192 hub isn't supported."
+
+    def fetcher(client: httpx.Client, source: PageSource) -> PageText:
+        return PageText(source.url, source.title, source.source_type, quote)
+
+    assert _run(classifier=FakeClassifier([finding_payload(quote=quote)]), fetcher=fetcher) == 0
+
+    console.flush()
+    printed = console.buffer.getvalue().decode("cp1252")  # type: ignore[attr-defined]
+    assert "Traffic from spoke \\u2192 hub isn't supported." in printed
+
+
 def test_sources_commands_need_no_claude_binary(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -433,7 +491,9 @@ def test_sources_commands_need_no_claude_binary(
 
 # ------- Classification runs (PostgreSQL) -------
 
-PAGE_HTML = f"<main><h1>Known issues</h1><table><tr><td>Zones</td><td>{QUOTE}</td></tr></table>"
+PAGE_HTML = (
+    f"<main><h1>Known issues</h1><table><tr><td>Zones</td><td>{QUOTE}</td></tr></table></main>"
+)
 
 
 @pytest.fixture

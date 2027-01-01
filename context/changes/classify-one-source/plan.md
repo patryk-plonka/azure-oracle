@@ -413,6 +413,18 @@ There is no schema change and no Alembic revision. `RunSummary` gains defaulted 
 - Concept normalization rule: Learn docs = high confidence, GitHub issues = medium until corroborated (carried over from the service concept document, which is no longer in the repository)
 - Previous slices: `context/archive/2026-12-07-refresh-run-guard/plan.md`, `context/archive/2026-12-09-refresh-source-list/plan.md`
 
+## Addenda
+
+- 2027-01-01 (impl-review F1): `html_to_text` renders `<sup>` as ` [2]`, and `normalize_text` treats Unicode superscript digits the same way, so a footnote number can't run into a value. The block element list is complete. The prompt explains footnote references.
+- 2027-01-01 (impl-review F2): `quote_appears` also requires that the quote doesn't start or end inside a word or number, or right after a negation. `normalize_text` also drops invisible characters and unifies hyphens, apostrophes and quotation marks.
+- 2027-01-01 (impl-review F3): only HTTP 200 is accepted. A page whose `<main>` or `<body>` is missing, never closes, or is partly hidden by an unclosed element raises `FetchContentError`. Each redirect target is checked before it is requested (at most 10), so `build_http_client` no longer sets `follow_redirects`.
+- 2027-01-01 (impl-review F4): text fields reject control characters, required ones need visible text, and an accepted finding stores the page URL instead of the returned `source_url`.
+- 2027-01-01 (impl-review F5): `quote`, `source_url` and the free-text fields have `max_length=2000`. `render_summary` prints a second line per finding with its optional fields.
+- 2027-01-01 (impl-review F6): new rejection rule between rules 3 and 4: `confidence must be medium for a GitHub issue`.
+- 2027-01-01 (impl-review F7): an unusable HTTP client configuration exits 2 with `HTTP client configuration error (<Class>).` and records no run. Standard output escapes characters the console cannot encode.
+- 2027-01-01 (impl-review F8): the child environment also drops `AZLIMITS_API_TOKEN`, `OPENROUTER_API_KEY`, `GITHUB_TOKEN`, `GH_TOKEN` and `PGPASSWORD`.
+- 2027-01-01 (impl-review F9): an image inside a table cell is written as its alternative text, or its file name.
+
 ## Progress
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles. See `references/progress-format.md`.

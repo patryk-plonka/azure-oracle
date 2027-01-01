@@ -43,6 +43,11 @@ _STRIPPED_ENV = frozenset(
         "GITHUB_OAUTH_CLIENT_ID",
         "GITHUB_OAUTH_CLIENT_SECRET",
         "RAILWAY_TOKEN",
+        "AZLIMITS_API_TOKEN",
+        "OPENROUTER_API_KEY",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "PGPASSWORD",
     }
 )
 _STRIPPED_ENV_PREFIX = "REFRESH_"
@@ -68,7 +73,9 @@ Fields:
 - quote: copied verbatim from the page text, as one contiguous passage of at least
   {MIN_QUOTE_CHARS} characters. Never paraphrase, shorten with an ellipsis, or join separate
   passages. A table row is one line with cells separated by " | "; quote one cell, or keep
-  the " | " exactly as it appears.
+  the " | " exactly as it appears. Never start a quote after a "not" that belongs to it.
+  A number in square brackets, as in "800 [2]", is a footnote reference, not part of the
+  value. An image in a table is written as its description or file name, as in "yes-icon".
 - source_url: exactly the source URL given with the page.
 - support_status: one of {_listed(SUPPORT_STATUSES)}.
 - limitation_type: one of {_listed(LIMITATION_TYPES)}.

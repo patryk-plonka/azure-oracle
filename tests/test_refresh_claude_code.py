@@ -39,6 +39,11 @@ STRIPPED_ENV = (
     "GITHUB_OAUTH_CLIENT_ID",
     "GITHUB_OAUTH_CLIENT_SECRET",
     "RAILWAY_TOKEN",
+    "AZLIMITS_API_TOKEN",
+    "OPENROUTER_API_KEY",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "PGPASSWORD",
     "REFRESH_MIN_INTERVAL_HOURS",
     "REFRESH_CLAUDE_BIN",
 )
@@ -259,11 +264,18 @@ def test_missing_binary_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "value",
-    sorted(SUPPORT_STATUSES | LIMITATION_TYPES | CONFIDENCES | VERIFICATION_STATES),
+    ("field", "values"),
+    [
+        ("support_status", SUPPORT_STATUSES),
+        ("limitation_type", LIMITATION_TYPES),
+        ("confidence", CONFIDENCES),
+        ("verification_state", VERIFICATION_STATES),
+    ],
 )
-def test_prompt_names_every_allowed_value(value: str) -> None:
-    assert value in SYSTEM_PROMPT
+def test_prompt_lists_exactly_the_allowed_values(field: str, values: frozenset[str]) -> None:
+    [line] = [line for line in SYSTEM_PROMPT.splitlines() if line.startswith(f"- {field}: ")]
+    listed = line.partition("one of ")[2].partition(".")[0]
+    assert set(listed.split(", ")) == values
 
 
 def test_prompt_treats_the_page_as_data() -> None:

@@ -1,7 +1,8 @@
 """The ``claude-code`` classifier backend: the operator's Claude Code CLI, run headless.
 
 The page is untrusted, so the session gets nothing to act with: no built-in tools, no MCP
-servers, no user customizations, an empty working directory and no application secrets.
+servers, no user customizations, no ``@file`` expansion, an empty working directory and no
+application secrets.
 Its stderr, prompt and raw output are never printed or stored; failures surface as
 exception class names only.
 """
@@ -45,6 +46,11 @@ _STRIPPED_ENV = frozenset(
     }
 )
 _STRIPPED_ENV_PREFIX = "REFRESH_"
+# Claude Code replaces "@/some/path" in a prompt with that file's content, even without tools,
+# so a page could pull local files into a finding. The variable turns this off; the deny rule
+# is a second layer that applies to the same mentions.
+_NO_FILE_MENTIONS_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+_NO_FILE_READS_SETTINGS = json.dumps({"permissions": {"deny": ["Read"]}})
 
 
 def _listed(values: frozenset[str]) -> str:
@@ -136,11 +142,12 @@ def resolve_claude_binary(env: Mapping[str, str]) -> str:
 
 
 def _child_environment() -> dict[str, str]:
-    return {
+    inherited = {
         key: value
         for key, value in os.environ.items()
         if key not in _STRIPPED_ENV and not key.startswith(_STRIPPED_ENV_PREFIX)
     }
+    return inherited | _NO_FILE_MENTIONS_ENV
 
 
 def _user_prompt(page: PageText) -> str:
@@ -206,6 +213,8 @@ class ClaudeCodeClassifier:
             "",
             "--safe-mode",
             "--strict-mcp-config",
+            "--settings",
+            _NO_FILE_READS_SETTINGS,
             "--system-prompt",
             SYSTEM_PROMPT,
             "--no-session-persistence",

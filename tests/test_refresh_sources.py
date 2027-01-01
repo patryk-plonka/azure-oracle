@@ -16,6 +16,7 @@ from refresh.sources import (
     SeedResult,
     SourceListError,
     add_source,
+    get_source,
     list_sources,
     normalize_url,
     remove_source,
@@ -241,6 +242,33 @@ def test_add_source(session_factory: Callable[[], Session]) -> None:
     listed = _listed(session_factory)
     assert list(listed) == [url]
     assert (listed[url].title, listed[url].origin) == ("App Service plans", "operator")
+
+
+def test_get_source_finds_a_listed_entry_without_writing(
+    session_factory: Callable[[], Session], captured_sql: list[str]
+) -> None:
+    spec = POC_SOURCES[1]
+    _seed(session_factory)
+    before = _limitation_data(session_factory)
+    captured_sql.clear()
+
+    with session_factory() as session:
+        for url in (spec.url, f" {spec.url}#known-issues "):
+            entry = get_source(session, url)
+            assert entry is not None
+            assert (entry.url, entry.title, entry.source_type) == (
+                spec.url,
+                spec.title,
+                spec.source_type,
+            )
+        assert get_source(session, "https://unlisted.example/page") is None
+        with pytest.raises(SourceListError):
+            get_source(session, spec.url.replace("https://", "http://"))
+
+    assert len(captured_sql) == 3
+    assert all(statement.lstrip().upper().startswith("SELECT") for statement in captured_sql)
+    assert _limitation_data(session_factory) == before
+    assert len(_listed(session_factory)) == 15
 
 
 def test_remove_source_leaves_limitation_data(session_factory: Callable[[], Session]) -> None:

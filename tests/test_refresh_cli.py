@@ -1,28 +1,46 @@
 """Operator CLI: exit codes and output, never echoing secrets."""
 
+import re
+import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
+import respx
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from database import DatabaseConfigurationError
-from refresh import cli
-from refresh.findings import Finding
+from models import Limitation, Source
+from refresh import cli, workflow
+from refresh.claude_code import ClaudeCodeClassifier, ClaudeCodeFailed
+from refresh.fetch import FetchHttpError, PageSource
+from refresh.findings import Classifier, Finding, PageText
 from refresh.models import RefreshSource
 from refresh.run_guard import GuardDecision
-from refresh.settings import RunSettings
+from refresh.runs import RunStart
+from refresh.settings import LlmBackend, RunSettings
 from refresh.sources import SeedResult
 from refresh.summary import RejectedFinding, RunSummary, render_summary
-from refresh.workflow import RunOutcome
-from tests.refresh_fakes import PAGE_URL, QUOTE, finding_payload
+from refresh.workflow import RunBody, RunOutcome
+from tests.conftest import REFRESH_FORBIDDEN_TABLES, WRITE_TARGET
+from tests.refresh_fakes import (
+    MIXED_REASONS,
+    PAGE,
+    PAGE_URL,
+    QUOTE,
+    SOURCE,
+    FakeClassifier,
+    finding_payload,
+    mixed_findings,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SECRET_URL = "postgresql://user:s3cret@host/db"
@@ -37,19 +55,57 @@ def _no_db() -> Callable[[], Session]:
     return factory
 
 
+def _offline_session() -> Callable[[], Session]:
+    # An unbound Session: usable as a context manager, fails on any SQL.
+    return Session
+
+
+def _list_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``PAGE_URL`` the only listed source, without a database."""
+    entry = RefreshSource(
+        url=SOURCE.url, title=SOURCE.title, source_type=SOURCE.source_type, origin="operator"
+    )
+    monkeypatch.setattr(
+        cli, "get_source", lambda session, url: entry if url == SOURCE.url else None
+    )
+
+
 def _stub_run(monkeypatch: pytest.MonkeyPatch, outcome: RunOutcome) -> list[RunSettings]:
     seen: list[RunSettings] = []
 
-    def fake_run_refresh(factory: Any, settings: RunSettings) -> RunOutcome:
+    def fake_run_refresh(factory: Any, settings: RunSettings, body: RunBody) -> RunOutcome:
         seen.append(settings)
         return outcome
 
+    _list_source(monkeypatch)
     monkeypatch.setattr(cli, "run_refresh", fake_run_refresh)
     return seen
 
 
 def _main(*argv: str, env: dict[str, str] | None = None) -> int:
+    """Run the CLI where neither a database nor a classifier may be needed."""
     return cli.main(list(argv), env={} if env is None else env, session_factory_builder=_no_db)
+
+
+def _fake_fetch(client: httpx.Client, source: PageSource) -> PageText:
+    assert source == SOURCE
+    return PAGE
+
+
+def _run(
+    *argv: str,
+    classifier: Classifier | None = None,
+    fetcher: cli.Fetcher = _fake_fetch,
+    session_factory_builder: cli.SessionFactoryBuilder = _offline_session,
+) -> int:
+    """Run the CLI for ``PAGE_URL`` with a fake classifier and fetcher."""
+    return cli.main(
+        ["--source-url", PAGE_URL, *argv],
+        env={},
+        session_factory_builder=session_factory_builder,
+        classifier_builder=lambda backend, env: classifier or FakeClassifier(),
+        fetcher=fetcher,
+    )
 
 
 def test_completed_run_prints_summary_and_exits_zero(
@@ -65,7 +121,7 @@ def test_completed_run_prints_summary_and_exits_zero(
         ),
     )
 
-    assert _main("--llm-backend", "claude-code") == 0
+    assert _run("--llm-backend", "claude-code") == 0
 
     out = capsys.readouterr().out
     assert f"Refresh run {RUN_ID} completed (backend: claude-code)." in out
@@ -79,7 +135,7 @@ def test_skipped_run_prints_both_timestamps_and_exits_zero(
     decision = GuardDecision(False, T0, T0 + timedelta(hours=24))
     _stub_run(monkeypatch, RunOutcome(kind="skipped", run_id=RUN_ID, decision=decision))
 
-    assert _main() == 0
+    assert _run() == 0
 
     out = capsys.readouterr().out
     assert (
@@ -102,7 +158,7 @@ def test_abandoned_runs_are_reported_before_the_outcome(
         ),
     )
 
-    assert _main() == 0
+    assert _run() == 0
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "Marked 2 abandoned run(s) as failed (running longer than 6h)."
@@ -122,7 +178,7 @@ def test_failed_run_prints_class_only_and_exits_one(
         ),
     )
 
-    assert _main() == 1
+    assert _run() == 1
 
     captured = capsys.readouterr()
     assert "Refresh run failed (RuntimeError)." in captured.err
@@ -152,6 +208,7 @@ def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "--llm-backend" in out
     assert "--min-interval-hours" in out
+    assert "--source-url URL" in out
 
 
 @pytest.mark.parametrize(
@@ -167,7 +224,7 @@ def test_database_errors_never_echo_url_or_password(
     def failing_builder() -> Callable[[], Session]:
         raise error
 
-    assert cli.main([], env={}, session_factory_builder=failing_builder) == 1
+    assert _run(session_factory_builder=failing_builder) == 1
 
     captured = capsys.readouterr()
     assert f"Database unavailable ({type(error).__name__})." in captured.err
@@ -238,7 +295,7 @@ def test_render_summary_reports_a_source_without_findings() -> None:
     assert "  accepted:  0 (not applied: classification preview)" in text
 
 
-def test_python_m_refresh_help_lists_both_flags() -> None:
+def test_python_m_refresh_help_lists_every_flag() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "refresh", "--help"],
         cwd=REPO_ROOT,
@@ -250,27 +307,283 @@ def test_python_m_refresh_help_lists_both_flags() -> None:
     assert result.returncode == 0
     assert "--llm-backend" in result.stdout
     assert "--min-interval-hours" in result.stdout
+    assert "--source-url" in result.stdout
+
+
+# ------- Classification runs (no database) -------
+
+
+@pytest.fixture
+def recorded(monkeypatch: pytest.MonkeyPatch) -> list[RunSummary | str]:
+    """Run the real lifecycle without a database: collects each finish (summary) or failure."""
+    results: list[RunSummary | str] = []
+    start = RunStart(run_id=RUN_ID, decision=GuardDecision(True, None, None), abandoned_run_ids=())
+    _list_source(monkeypatch)
+    monkeypatch.setattr(workflow, "begin_run", lambda session, settings, now: start)
+    monkeypatch.setattr(
+        workflow, "finish_run", lambda session, run_id, summary, now: results.append(summary)
+    )
+    monkeypatch.setattr(
+        workflow,
+        "fail_run",
+        lambda session, run_id, error, now: results.append(type(error).__name__),
+    )
+    return results
+
+
+def test_run_prints_accepted_and_rejected_findings(
+    recorded: list[RunSummary | str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(classifier=FakeClassifier(mixed_findings())) == 0
+
+    accepted = f'    + Azure Firewall | known_issue | behavior | high | "{QUOTE}"'
+    assert capsys.readouterr().out.splitlines() == [
+        f"Refresh run {RUN_ID} completed (backend: claude-code).",
+        "Run summary:",
+        f"  source:    {PAGE_URL}",
+        "  accepted:  2 (not applied: classification preview)",
+        accepted,
+        accepted,
+        "  added:     0",
+        "  changed:   0",
+        "  unchanged: 0",
+        "  deleted:   0",
+        "  rejected:  3",
+        *(f"    - {reason} ({PAGE_URL})" for reason in MIXED_REASONS),
+    ]
+    assert len(recorded) == 1
+
+
+def test_source_url_fragment_is_dropped_before_the_lookup(
+    recorded: list[RunSummary | str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run("--source-url", f" {PAGE_URL}#known-issues ") == 0
+    assert f"  source:    {PAGE_URL}\n" in capsys.readouterr().out
+
+
+def test_classifier_failure_prints_the_class_name_only(
+    recorded: list[RunSummary | str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(classifier=FakeClassifier(error=ClaudeCodeFailed(f"stderr: {SECRET_URL}"))) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err == "Refresh run failed (ClaudeCodeFailed).\n"
+    assert captured.out == ""
+    assert recorded == ["ClaudeCodeFailed"]
+
+
+def test_missing_source_url_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _main() == 2
+    assert capsys.readouterr().err == (
+        "A run needs --source-url (one listed source; see 'python -m refresh sources list').\n"
+    )
+
+
+def test_invalid_source_url_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _main("--source-url", "http://learn.microsoft.com/page") == 2
+    assert capsys.readouterr().err.startswith("Invalid source: URL must use https")
+
+
+def test_missing_claude_binary_exits_two_before_any_database_access(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unused_builder() -> Callable[[], Session]:
+        raise AssertionError("session factory must not be built")
+
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+
+    argv = ["--source-url", PAGE_URL]
+    assert cli.main(argv, env={}, session_factory_builder=unused_builder) == 2
+
+    assert capsys.readouterr().err == (
+        "Claude Code CLI not found (install it or set REFRESH_CLAUDE_BIN).\n"
+    )
+
+
+def test_build_classifier_uses_the_configured_binary(tmp_path: Path) -> None:
+    binary = tmp_path / "claude.exe"
+    binary.write_text("")
+    binary.chmod(0o755)
+    classifier = cli.build_classifier(LlmBackend.CLAUDE_CODE, {"REFRESH_CLAUDE_BIN": str(binary)})
+    assert isinstance(classifier, ClaudeCodeClassifier)
+    assert classifier.binary == str(binary)
+
+
+def test_unlisted_source_exits_one_without_a_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "get_source", lambda session, url: None)
+    monkeypatch.setattr(cli, "run_refresh", lambda *args, **kwargs: pytest.fail("run started"))
+
+    assert _run() == 1
+
+    captured = capsys.readouterr()
+    assert captured.err == f"Not in the source list: {PAGE_URL}.\n"
+    assert captured.out == ""
+
+
+def test_sources_commands_need_no_claude_binary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(cli, "list_sources", lambda session: [])
+    assert _sources("list") == 0
+    assert capsys.readouterr().out == "0 source(s).\n"
+
+
+# ------- Classification runs (PostgreSQL) -------
+
+PAGE_HTML = f"<main><h1>Known issues</h1><table><tr><td>Zones</td><td>{QUOTE}</td></tr></table>"
+
+
+@pytest.fixture
+def listed_database(clean_test_database: Engine) -> Engine:
+    """A database with ``PAGE_URL`` listed and one stored limitation record."""
+    with Session(clean_test_database) as session, session.begin():
+        session.add(
+            RefreshSource(
+                url=SOURCE.url,
+                title=SOURCE.title,
+                source_type=SOURCE.source_type,
+                origin="operator",
+            )
+        )
+        source = Source(id=uuid4(), url=SOURCE.url, title="Stored title", source_type="learn_docs")
+        session.add(source)
+        session.flush()
+        session.add(
+            Limitation(
+                id="fw-001",
+                source_id=source.id,
+                service="Azure Firewall",
+                support_status="known_issue",
+                limitation_type="behavior",
+                quote="A stored quote.",
+                confidence="high",
+                verification_state="verified",
+                verified_at=T0,
+            )
+        )
+    return clean_test_database
+
+
+def _rows(engine: Engine, table: str) -> list[dict[str, Any]]:
+    with engine.connect() as connection:
+        return [dict(row) for row in connection.execute(text(f"SELECT * FROM {table}")).mappings()]
+
+
+def _limitation_data(engine: Engine) -> list[list[dict[str, Any]]]:
+    return [_rows(engine, table) for table in ("sources", "limitations", "refresh_sources")]
+
+
+def _bound(engine: Engine) -> cli.SessionFactoryBuilder:
+    return lambda: sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@respx.mock
+def test_cli_run_records_findings_and_writes_only_refresh_runs(
+    listed_database: Engine, captured_sql: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    respx.get(PAGE_URL).mock(
+        return_value=httpx.Response(200, headers={"content-type": "text/html"}, text=PAGE_HTML)
+    )
+    classifier = FakeClassifier(mixed_findings())
+    asked: list[tuple[LlmBackend, Mapping[str, str]]] = []
+
+    def builder(backend: LlmBackend, env: Mapping[str, str]) -> Classifier:
+        asked.append((backend, env))
+        return classifier
+
+    before = _limitation_data(listed_database)
+    captured_sql.clear()  # fixture data setup is not the workflow
+
+    # The default fetcher, with its HTTP mocked.
+    code = cli.main(
+        ["--llm-backend", "claude-code", "--min-interval-hours", "0", "--source-url", PAGE_URL],
+        env={"A": "b"},
+        session_factory_builder=_bound(listed_database),
+        classifier_builder=builder,
+    )
+    statements = list(captured_sql)
+
+    assert code == 0
+    assert "  accepted:  2 (not applied: classification preview)" in capsys.readouterr().out
+    assert asked == [(LlmBackend.CLAUDE_CODE, {"A": "b"})]
+    assert [page.text for page in classifier.pages] == [f"Known issues\nZones | {QUOTE}"]
+
+    [run] = _rows(listed_database, "refresh_runs")
+    assert (run["status"], run["error_type"]) == ("succeeded", None)
+    summary = RunSummary.model_validate_json(run["summary_json"])
+    assert summary.sources == [PAGE_URL]
+    assert [f.model_dump(exclude_unset=True, exclude_none=True) for f in summary.findings] == [
+        finding_payload(),
+        finding_payload(feature="Zone redundancy"),
+    ]
+    assert [rejected.reason for rejected in summary.rejected] == MIXED_REASONS
+
+    assert _limitation_data(listed_database) == before
+    written = {match.lower() for s in statements for match in WRITE_TARGET.findall(s)}
+    assert written == {"refresh_runs"}
+    for statement in statements:
+        for table in (*REFRESH_FORBIDDEN_TABLES, "sources", "limitations"):
+            assert not re.search(rf"\b{table}\b", statement.lower()), (table, statement)
+
+
+def test_cli_run_records_a_failed_fetch_by_class_name(
+    listed_database: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_fetch(client: httpx.Client, source: PageSource) -> PageText:
+        raise FetchHttpError(f"503 from {SECRET_URL}")
+
+    before = _limitation_data(listed_database)
+
+    assert _run(fetcher=failing_fetch, session_factory_builder=_bound(listed_database)) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err == "Refresh run failed (FetchHttpError).\n"
+    [run] = _rows(listed_database, "refresh_runs")
+    assert (run["status"], run["error_type"]) == ("failed", "FetchHttpError")
+    assert run["summary_json"] is None
+    assert _limitation_data(listed_database) == before
+
+
+def test_cli_unlisted_source_records_no_run(
+    clean_test_database: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(session_factory_builder=_bound(clean_test_database)) == 1
+    assert "Not in the source list" in capsys.readouterr().err
+    assert _rows(clean_test_database, "refresh_runs") == []
 
 
 def test_cli_against_database_completes_then_skips(
-    clean_test_database: Engine, capsys: pytest.CaptureFixture[str]
+    listed_database: Engine, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Default builder: DATABASE_URL points at TEST_DATABASE_URL (tests/conftest.py).
-    assert cli.main(["--llm-backend", "claude-code"], env={}) == 0
+    # Default session factory: DATABASE_URL points at TEST_DATABASE_URL (tests/conftest.py).
+    fetched: list[str] = []
+
+    def fetcher(client: httpx.Client, source: PageSource) -> PageText:
+        fetched.append(source.url)
+        return PAGE
+
+    def run() -> int:
+        return cli.main(
+            ["--llm-backend", "claude-code", "--source-url", PAGE_URL],
+            env={},
+            classifier_builder=lambda backend, env: FakeClassifier(),
+            fetcher=fetcher,
+        )
+
+    assert run() == 0
     assert "completed (backend: claude-code)." in capsys.readouterr().out
 
-    assert cli.main(["--llm-backend", "claude-code"], env={}) == 0
+    assert run() == 0
     assert capsys.readouterr().out.startswith("Skipped: last run started at ")
+    assert fetched == [PAGE_URL]
 
 
 # ------- sources subcommands -------
 
 SOURCE_URL = "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans"
-
-
-def _offline_session() -> Callable[[], Session]:
-    # An unbound Session: usable as a context manager, fails on any SQL.
-    return Session
 
 
 def _sources(*argv: str, env: dict[str, str] | None = None) -> int:

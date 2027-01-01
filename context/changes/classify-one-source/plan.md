@@ -430,22 +430,22 @@ There is no schema change and no Alembic revision. `RunSummary` gains defaulted 
 
 #### Automated
 
-- [x] 2.1 ruff check, ruff format --check and mypy pass
-- [x] 2.2 tests/test_refresh_fetch.py passes (respx-mocked fetch, text extraction, limits, redirects)
-- [x] 2.3 tests/test_refresh_claude_code.py passes (fake runner: argv, stdin, env/cwd isolation, envelope, failures)
-- [x] 2.4 tests/test_refresh_boundary.py passes for the new modules
+- [x] 2.1 ruff check, ruff format --check and mypy pass — 13c7462
+- [x] 2.2 tests/test_refresh_fetch.py passes (respx-mocked fetch, text extraction, limits, redirects) — 13c7462
+- [x] 2.3 tests/test_refresh_claude_code.py passes (fake runner: argv, stdin, env/cwd isolation, envelope, failures) — 13c7462
+- [x] 2.4 tests/test_refresh_boundary.py passes for the new modules — 13c7462
 
 ### Phase 3: Run body, CLI wiring and documentation
 
 #### Automated
 
-- [ ] 3.1 ruff check, ruff format --check and mypy pass
-- [ ] 3.2 tests/test_refresh_classify_run.py passes
-- [ ] 3.3 CLI unit tests pass (pre-flight exit codes, rendering, no message echo, sources commands unaffected)
-- [ ] 3.4 tests/test_refresh_sources.py passes for get_source (seeded, #fragment variant, unlisted, no writes)
-- [ ] 3.5 PostgreSQL run tests pass (succeeded row with round-tripped summary; sources/limitations unchanged; write boundary refresh_runs only; failed fetch records class name)
-- [ ] 3.6 `python -m refresh --help` lists --source-url
-- [ ] 3.7 Full AGENTS.md CI command set passes (coverage ≥ 88, alembic check with no new revision, pip-audit with no new dependencies)
+- [x] 3.1 ruff check, ruff format --check and mypy pass
+- [x] 3.2 tests/test_refresh_classify_run.py passes
+- [x] 3.3 CLI unit tests pass (pre-flight exit codes, rendering, no message echo, sources commands unaffected)
+- [x] 3.4 tests/test_refresh_sources.py passes for get_source (seeded, #fragment variant, unlisted, no writes)
+- [x] 3.5 PostgreSQL run tests pass (succeeded row with round-tripped summary; sources/limitations unchanged; write boundary refresh_runs only; failed fetch records class name)
+- [x] 3.6 `python -m refresh --help` lists --source-url
+- [x] 3.7 Full AGENTS.md CI command set passes (coverage ≥ 88, alembic check with no new revision, pip-audit with no new dependencies)
 
 #### Manual
 

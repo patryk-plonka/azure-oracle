@@ -11,11 +11,22 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from functools import partial
 
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import DatabaseConfigurationError, create_session_factory
+from refresh.classify_run import make_body
+from refresh.claude_code import (
+    CLAUDE_BIN_ENV,
+    ClaudeCodeClassifier,
+    ClaudeCodeUnavailable,
+    resolve_claude_binary,
+)
+from refresh.fetch import PageSource, build_http_client, fetch_page
+from refresh.findings import Classifier, PageText
 from refresh.models import SOURCE_TYPES
 from refresh.settings import (
     MIN_INTERVAL_ENV,
@@ -28,6 +39,7 @@ from refresh.settings import (
 from refresh.sources import (
     SourceListError,
     add_source,
+    get_source,
     list_sources,
     normalize_url,
     remove_source,
@@ -41,6 +53,8 @@ EXIT_FAILED = 1
 EXIT_USAGE = 2
 
 SessionFactoryBuilder = Callable[[], Callable[[], Session]]
+ClassifierBuilder = Callable[[LlmBackend, Mapping[str, str]], Classifier]
+Fetcher = Callable[[httpx.Client, PageSource], PageText]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
             f"Minimum hours between runs; overrides {MIN_INTERVAL_ENV} (default 24). "
             "0 disables the guard."
         ),
+    )
+    parser.add_argument(
+        "--source-url",
+        metavar="URL",
+        default=None,
+        help="Listed source to fetch and classify (one per run; see `sources list`).",
     )
     commands = parser.add_subparsers(dest="command", required=False, metavar="{sources}")
     sources = commands.add_parser(
@@ -155,10 +175,53 @@ def _run_sources(args: argparse.Namespace, session_factory_builder: SessionFacto
     return code
 
 
+def build_classifier(backend: LlmBackend, env: Mapping[str, str]) -> Classifier:
+    """Return the classifier of the selected backend; each branch checks its own prerequisites."""
+    match backend:
+        case LlmBackend.CLAUDE_CODE:
+            return ClaudeCodeClassifier(resolve_claude_binary(env))
+
+
+def _run_classification(
+    settings: RunSettings,
+    source_url: str,
+    classifier: Classifier,
+    session_factory_builder: SessionFactoryBuilder,
+    fetcher: Fetcher,
+) -> int:
+    """Classify one listed source in a recorded run; an unlisted URL records nothing."""
+    try:
+        session_factory = session_factory_builder()
+        with session_factory() as session:
+            entry = get_source(session, source_url)
+            if entry is None:
+                print(f"Not in the source list: {source_url}.", file=sys.stderr)
+                return EXIT_FAILED
+            source = PageSource(entry.url, entry.title, entry.source_type)
+        with build_http_client() as client:
+            outcome = run_refresh(
+                session_factory,
+                settings,
+                body=make_body(source, partial(fetcher, client), classifier),
+            )
+    except (DatabaseConfigurationError, SQLAlchemyError) as error:
+        print(f"Database unavailable ({type(error).__name__}).", file=sys.stderr)
+        return EXIT_FAILED
+
+    out, err = render_outcome(outcome, settings.llm_backend)
+    for line in out:
+        print(line)
+    for line in err:
+        print(line, file=sys.stderr)
+    return EXIT_FAILED if outcome.kind == "failed" else EXIT_OK
+
+
 def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
     session_factory_builder: SessionFactoryBuilder = create_session_factory,
+    classifier_builder: ClassifierBuilder = build_classifier,
+    fetcher: Fetcher = fetch_page,
 ) -> int:
     parser = build_parser()
     try:
@@ -171,26 +234,30 @@ def main(
     if args.command == "sources":
         return _run_sources(args, session_factory_builder)
 
+    # Everything that can be wrong with the request is checked before a run row exists.
+    environment = os.environ if env is None else env
     try:
-        min_interval = resolve_min_interval(
-            args.min_interval_hours, os.environ if env is None else env
+        settings = RunSettings(
+            llm_backend=LlmBackend(args.llm_backend),
+            min_interval=resolve_min_interval(args.min_interval_hours, environment),
         )
+        if args.source_url is None:
+            print(
+                "A run needs --source-url (one listed source; "
+                "see 'python -m refresh sources list').",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE
+        source_url = normalize_url(args.source_url)
+        classifier = classifier_builder(settings.llm_backend, environment)
     except RefreshConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return EXIT_USAGE
+    except SourceListError as error:
+        print(f"Invalid source: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    except ClaudeCodeUnavailable:
+        print(f"Claude Code CLI not found (install it or set {CLAUDE_BIN_ENV}).", file=sys.stderr)
+        return EXIT_USAGE
 
-    backend = LlmBackend(args.llm_backend)
-    settings = RunSettings(llm_backend=backend, min_interval=min_interval)
-
-    try:
-        outcome = run_refresh(session_factory_builder(), settings)
-    except (DatabaseConfigurationError, SQLAlchemyError) as error:
-        print(f"Database unavailable ({type(error).__name__}).", file=sys.stderr)
-        return EXIT_FAILED
-
-    out, err = render_outcome(outcome, backend)
-    for line in out:
-        print(line)
-    for line in err:
-        print(line, file=sys.stderr)
-    return EXIT_FAILED if outcome.kind == "failed" else EXIT_OK
+    return _run_classification(settings, source_url, classifier, session_factory_builder, fetcher)

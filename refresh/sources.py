@@ -174,6 +174,13 @@ def list_sources(session: Session) -> list[RefreshSource]:
         return list(session.scalars(select(RefreshSource).order_by(RefreshSource.url)).all())
 
 
+def get_source(session: Session, url: str) -> RefreshSource | None:
+    """Return the entry listed under the normalized URL, or None. Never writes."""
+    normalized = normalize_url(url)
+    with session.begin():
+        return session.scalar(select(RefreshSource).where(RefreshSource.url == normalized))
+
+
 def seed_sources(session: Session, poc: Sequence[SourceSpec] = POC_SOURCES) -> SeedResult:
     """Add POC sources, then every ``sources`` URL not yet listed. Never overwrites an entry."""
     candidates: dict[str, tuple[str, str, str]] = {}

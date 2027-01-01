@@ -127,6 +127,17 @@ def test_application_secrets_are_stripped_from_the_environment(
     assert runner.env["PATH"] == os.environ["PATH"]
 
 
+def test_file_mentions_in_the_page_are_never_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
+    # "@/path" in a prompt becomes that file's content, even with --tools "" and --safe-mode.
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_ATTACHMENTS", "0")
+    runner = FakeRunner()
+    _classifier(runner).classify(PAGE)
+
+    assert runner.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+    settings = json.loads(runner.args[runner.args.index("--settings") + 1])
+    assert settings == {"permissions": {"deny": ["Read"]}}
+
+
 def test_runs_in_an_empty_temporary_directory() -> None:
     runner = FakeRunner()
     _classifier(runner).classify(PAGE)

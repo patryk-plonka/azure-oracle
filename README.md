@@ -24,10 +24,22 @@ limitation data plus its own `refresh_runs` and `refresh_sources` tables. Apply 
 (`uv run alembic upgrade head`), then, with `DATABASE_URL` set:
 
 ```powershell
-uv run python -m refresh --llm-backend claude-code
-uv run python -m refresh --min-interval-hours 0   # bypass the run guard
+uv run python -m refresh sources seed   # once: fill the source list
+uv run python -m refresh --llm-backend claude-code --min-interval-hours 0 --source-url "https://learn.microsoft.com/en-us/troubleshoot/azure/firewall/firewall-known-issues"
 ```
 
+A run is a **classification preview** for now. It fetches the one source you name, has
+Claude Code extract and classify the limitations on it, checks every finding, and prints
+the accepted findings and the rejected ones with reasons. It applies nothing: `sources`
+and `limitations` never change. Start with the Azure Firewall known-issues page above, a
+short page that is mostly tables.
+
+> A preview counts as a `succeeded` run, so every run started in the 24h after it is
+> skipped unless that later run passes `--min-interval-hours 0` itself. This will also
+> hold for the first run that applies findings.
+
+- `--source-url <url>`: the source to fetch and classify, one per run. It is required and
+  must be in the source list (see below); a `#fragment` is dropped.
 - `--llm-backend {claude-code}`: LLM backend for extraction and classification
   (default `claude-code`; hosted providers come later).
 - `--min-interval-hours <hours>`: minimum time between runs. Precedence:
@@ -38,19 +50,38 @@ uv run python -m refresh --min-interval-hours 0   # bypass the run guard
   `Skipped: last run started at <ISO UTC>; next run allowed at <ISO UTC>.`
 - A `running` run older than 6h is treated as abandoned (process killed) and marked
   `failed` (`AbandonedRun`) at the next start; failed runs never block a re-run.
-- Exit codes: `0` completed or skipped, `1` run failed or database unavailable,
-  `2` usage or configuration error. Errors show only an exception class name, never
-  the database URL or an error message.
+- Exit codes: `0` completed or skipped, `1` run failed, source not in the list or
+  database unavailable, `2` usage or configuration error, including a missing or invalid
+  `--source-url` and a missing Claude Code CLI. A failed run shows only an exception
+  class name, never the database URL or an error message.
+- These problems stop the command before a run is recorded:
+  - `A run needs --source-url (…)`
+  - `Invalid source: …` (for example, not `https`)
+  - `Claude Code CLI not found (install it or set REFRESH_CLAUDE_BIN).`
+  - `Not in the source list: <url>.`
 
-> **S-01 note:** the run body is still empty (fetch, classify and apply arrive in
-> later slices), yet such a run still counts as `succeeded`. Use
-> `--min-interval-hours 0` for local or test runs, or a smoke run will block the first
-> real run for 24h.
+### How a source is classified
+
+- **Fetch:** one `https` request. The run fails, rather than classifying part of a page,
+  on an HTTP error, a redirect to another host or through `http`, an unsupported content
+  type, or a page over 5 MB or 400,000 characters of text.
+- **Classify:** the `claude-code` backend runs your installed and logged-in Claude Code
+  CLI headless (`claude -p`) and can take several minutes. The page is untrusted, so the
+  session has no tools and no MCP servers, ignores your personal customizations
+  (`--safe-mode`), never expands `@file` mentions on the page into local files, and works
+  in an empty temporary directory. `DATABASE_URL` and the other application secrets are
+  removed from its environment. A CLI version without these flags fails the run.
+- **Check:** a finding is rejected if a provenance field is missing, a value is not
+  allowed, its `source_url` is not the fetched page, the classifier did not mark it
+  `verified`, its quote is under 15 characters or not on the page, or it repeats an
+  earlier finding.
+
+Set `REFRESH_CLAUDE_BIN` to the full path of the CLI if `claude` is not on `PATH`.
 
 ### Source list
 
-`refresh_sources` is the crawl list: the pages the workflow will fetch (a later
-slice reads it during a run). Each entry has a URL, title, source type
+`refresh_sources` is the crawl list: the pages the workflow may fetch. A run reads it to
+check its `--source-url`. Each entry has a URL, title, source type
 (`learn_docs`, `learn_troubleshoot`, `github_docs_repo`, `github_repo_issue`) and an
 origin. Maintain it with `sources` subcommands; they never start a run, never write
 `refresh_runs`, and ignore `REFRESH_MIN_INTERVAL_HOURS`.
